@@ -564,7 +564,7 @@ x_configure_temperature_reference:
           mode: box
     primary_sensor:
       name: Primary independent temperature sensor
-      description: Omit to clear the mapping.
+      description: Omit to clear the manual override and restore automatic Home Assistant Area discovery.
       selector:
         entity:
           filter:

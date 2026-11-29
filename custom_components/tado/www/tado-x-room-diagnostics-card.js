@@ -62,7 +62,10 @@ class Base extends HTMLElement{
       const a=s.attributes||{},room=rooms.get(String(a.tado_room_id));if(!room)continue;
       if(a.feature==="tado_x_household_optimisation"){
         room.metrics[a.metric]=s;
-        room.mapping={primary:a.primary_reference||"",additional:a.additional_references||[],changed:a.mapping_changed_at};
+        room.mapping={primary:a.primary_reference||"",additional:a.additional_references||[],changed:a.mapping_changed_at,
+          mode:a.reference_mode||"automatic",sources:a.reference_sources||[],candidates:a.automatic_candidates||[],
+          readings:a.reference_readings_celsius||{},valid:a.reference_valid_count||0,spread:a.reference_spread_celsius,
+          area:a.reference_area_name,areaReason:a.reference_area_resolution};
       }else if(a.tado_room_metric==="temperature"||a.tado_room_metric==="heating")room.metrics[a.tado_room_metric]=s;
     }
     return [...rooms.values()].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
@@ -189,7 +192,7 @@ class Optimisation extends Base{
   _select(current,multiple=false){
     const s=element("select");s.multiple=multiple;
     if(multiple)s.size=4;
-    else {const option=element("option","Not configured");option.value="";s.append(option);}
+    else {const option=element("option","Automatic (Home Assistant Area)");option.value="";s.append(option);}
     const ids=new Set();
     for(const item of this._options()){
       const option=element("option",nameOf(item)+" ("+item.entity_id+")");option.value=item.entity_id;ids.add(item.entity_id);
@@ -203,7 +206,7 @@ class Optimisation extends Base{
   async _save(room,primary,additional){
     this._mappingMessage="";try{
       await this._call("x_configure_temperature_reference",{room_id:Number(room.id),primary_sensor:primary,additional_sensors:additional});
-      this._mappingMessage="Saved locally. Comparison history begins with valid mapped samples; no Tado settings changed.";
+      this._mappingMessage=primary?"Manual reference saved locally; no Tado settings changed.":"Automatic Area discovery restored; no Tado settings changed.";
     }catch(e){this._mappingMessage="Could not save: "+(e?.message||e);}
     this._render();
   }
@@ -241,7 +244,7 @@ class Optimisation extends Base{
   _render(){
     if(!this._hass)return;const card=this._card();
     if(!this._enabled()){card.append(element("p","Enable optional household energy features to use optimisation.","note"));return;}
-    card.append(element("p","Historical means for the selected period. Demand is a Tado request, not measured water flow. Paired diagnostics start when a valid reference is configured; missing or stale observations are not treated as zero.","note"));
+    card.append(element("p","Historical means for the selected period. Independent sensors are discovered automatically through HA Areas; multiple fresh readings use their median. Demand is a Tado request, not measured water flow. Missing or stale observations are not treated as zero.","note"));
     const actions=element("div",null,"actions");const refresh=button(this._busy?"Loading…":"Refresh statistics",()=>this._load());refresh.disabled=this._busy;actions.append(refresh);card.append(actions);
     if(this._error)card.append(element("p",this._error,"error"));
     if(this._mappingMessage)card.append(element("p",this._mappingMessage,"note"));
@@ -259,7 +262,19 @@ class Optimisation extends Base{
     tw.append(table);card.append(tw);
     card.append(element("p","High = demand ≥80%; above target = demand ≥10% and independent temperature > target +0.3°C. Percentages are means of valid 0/100 samples, not exact burner runtime. Gas per kW uses current rated radiator capacity; historic overrides may differ.","note"));
     for(const room of rooms){
-      const mapping=room.mapping||{primary:"",additional:[]},d=this._details(room.id,room.name+" · "+(mapping.primary?"Reference configured":"No reference"));
+      const mapping=room.mapping||{primary:"",additional:[],mode:"automatic",sources:[],candidates:[],readings:{},valid:0};
+      const mode=mapping.mode==="manual"?"Manual reference":mapping.sources.length?"Automatic · "+mapping.sources.length+" sensor(s)":"Automatic · no reference";
+      const d=this._details(room.id,room.name+" · "+mode);
+      const areaReasons={climate_entity_area:"Climate entity Area",tado_room_device_area:"Tado room device Area",physical_device_area:"Physical Tado device Area",exact_area_name:"Exact Area name match",shared_area:"Area shared by multiple Tado rooms; choose a manual reference or separate Areas",conflicting_device_areas:"Tado devices assigned to conflicting Areas",ambiguous_area_name:"Ambiguous Area name",no_area:"No matching HA Area",area_missing:"Area no longer exists"};
+      d.append(element("p","HA Area: "+(mapping.area||"—")+" · "+(areaReasons[mapping.areaReason]||"Discovery pending"),"note"));
+      d.append(element("p",mapping.mode==="manual"?"Manual primary is used; additional sources are for comparison.":"Automatic reference = median of available, fresh Area sensors. No mapping required.","note"));
+      d.append(element("p","Valid readings: "+mapping.valid+"/"+mapping.sources.length+" · Current spread: "+fmt(mapping.spread," °C")+" · Historical mean spread: "+fmt(this._mean(room,"temperature_spread").mean," °C"),"note"));
+      if(mapping.spread!=null&&mapping.spread>=1)d.append(element("p","Sensors differ by at least 1°C. Check their placement before using this reference to calibrate Tado.","note"));
+      for(const id of mapping.sources){
+        const state=this._hass.states[id],reading=mapping.readings[id];
+        d.append(element("p",(nameOf(state)||id)+" · "+fmt(reading," °C")+(reading==null?" (stale or unavailable)":"")+(id===mapping.primary?" · manual primary":""),"note"));
+      }
+      if(mapping.mode==="manual"&&mapping.candidates.length)d.append(element("p","Area-discovered candidates: "+mapping.candidates.map(id=>nameOf(this._hass.states[id])||id).join(", "),"note"));
       const current=room.metrics.reference_temperature;
       d.append(element("p","Current reference: "+fmt(celsius(num(current?.state),current?.attributes?.unit_of_measurement)," °C")+
         " · Current Tado: "+fmt(celsius(num(room.metrics.temperature?.state),room.metrics.temperature?.attributes?.unit_of_measurement)," °C"),"note"));
@@ -268,16 +283,16 @@ class Optimisation extends Base{
       const idle=this._mean(room,"discrepancy_idle"),active=this._mean(room,"discrepancy_active");
       d.append(element("p","Tado minus reference while idle: "+fmt(idle.mean," °C")+" ("+idle.count+" buckets) · while demand ≥50%: "+fmt(active.mean," °C")+" ("+active.count+" buckets). Conditional samples, not exact durations.","note"));
       d.append(element("p","Mean target: "+fmt(this._cMean(room,"target_temperature")," °C"),"note"));
-      if(delta.mean!=null&&delta.coveredHours>=24)d.append(element("p","Indicative offset adjustment: "+fmt(-delta.mean," °C")+" relative to the existing setting; verify sensor location and reference device before applying. Not an automatic recommendation.","note"));
-      if(mapping.changed)d.append(element("p","Mapping last changed: "+new Date(mapping.changed).toLocaleString()+". A range crossing this date may include older reference mappings.","note"));
+      if(delta.mean!=null&&delta.coveredHours>=24&&!(mapping.spread>=1))d.append(element("p","Indicative offset adjustment: "+fmt(-delta.mean," °C")+" relative to the existing setting; verify sensor location and reference device before applying. Not an automatic recommendation.","note"));
+      if(mapping.changed)d.append(element("p","Mapping last changed: "+new Date(mapping.changed).toLocaleString()+". A range crossing this date may include older reference mappings. Automatic source membership may also change over time.","note"));
       d.append(this._chart(room));
-      const label=element("label","Primary independent temperature sensor");const primary=this._select(mapping.primary);label.append(primary);d.append(label);
-      const addLabel=element("label","Additional sensors (display only; not averaged)");const additional=this._select(mapping.additional,true);addLabel.append(additional);d.append(addLabel);
-      if(mapping.additional.length){for(const id of mapping.additional){const state=this._hass.states[id];d.append(element("p",(nameOf(state)||id)+": "+fmt(celsius(num(state?.state),state?.attributes?.unit_of_measurement)," °C"),"note"));}}
-      const save=button("Save reference mapping",async()=>{save.disabled=true;await this._save(room,primary.value,[...additional.selectedOptions].map(o=>o.value));save.disabled=false;});
-      d.append(save);card.append(d);
+      const settings=element("details");settings.append(element("summary","Optional manual override"));
+      const label=element("label","Reference selection");const primary=this._select(mapping.primary);label.append(primary);settings.append(label);
+      const addLabel=element("label","Additional manual sensors (display only)");const additional=this._select(mapping.mode==="manual"?mapping.additional:[],true);addLabel.append(additional);settings.append(addLabel);
+      const save=button("Save reference preference",async()=>{save.disabled=true;await this._save(room,primary.value,primary.value?[...additional.selectedOptions].map(o=>o.value):[]);save.disabled=false;});
+      settings.append(save);d.append(settings);card.append(d);
     }
-    card.append(element("p","A reference becomes unavailable after 90 minutes without a report. Comparison statistics and offset histories are not backfilled. Review actual sensor placement before making heating adjustments.","note"));
+    card.append(element("p","A sensor becomes unavailable after 90 minutes without a report. Automatic discovery follows registry changes on the next normal Tado poll. Historical comparisons are not backfilled; changes in source membership or manual mapping may affect comparability. Review actual sensor placement before adjusting offsets.","note"));
   }
 }
 for(const [tag,klass] of [["tado-x-device-offset-card",DeviceOffsets],["tado-x-optimisation-card",Optimisation]]){
