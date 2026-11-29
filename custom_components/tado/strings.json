@@ -27,7 +27,7 @@
         "description": "Fallback mode lets you choose when to fallback to Smart Schedule from your manual zone overlay. (NEXT_TIME_BLOCK:= Change at next Smart Schedule change; MANUAL:= Don't change until you cancel; TADO_DEFAULT:= Change based on your setting in the Tado app).",
         "data": {
           "fallback": "Choose fallback mode.",
-          "x_household_energy": "Enable optional Vaillant/myPyllant gas allocation and household-specific radiator inventory (only for an installation configured for these)"
+          "x_household_energy": "Enable optional household heating features: Vaillant/myPyllant gas allocation, radiator inventory and independent room-temperature optimisation (default off)"
         },
         "title": "Tado integration options"
       }

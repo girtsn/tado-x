@@ -6,6 +6,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import TadoConfigEntry
 from .x_entities import TadoXDhwSetpointNumber, TadoXFlowMaxNumber, TadoXRoomCapacityNumber
 from .x_features import energy_enabled
+from .x_device_offsets import TadoXDeviceOffsetNumber
+from .offset_helpers import room_offset_devices
 
 
 async def async_setup_entry(
@@ -15,7 +17,8 @@ async def async_setup_entry(
     main = entry.runtime_data.coordinator
     if not main.is_x:
         return
-    entities = []
+    entities = [TadoXDeviceOffsetNumber(main, zone, serial)
+                for zone, serial in room_offset_devices(main.zones, main.data.get("device", {}))]
     if main.x_settings is not None:
         entities.extend([
             TadoXDhwSetpointNumber(main.x_settings, main),

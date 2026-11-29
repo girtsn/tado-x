@@ -207,6 +207,7 @@ class TadoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             _LOGGER.debug("Updating device %s", device_short_serial_no)
 
             if self.is_x:
+                device["temperatureOffsetReported"] = "temperatureOffset" in device
                 device[TEMP_OFFSET] = device.get("temperatureOffset", 0)
             else:
                 try:
@@ -452,6 +453,38 @@ class TadoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             )
         except RequestException as err:
             raise UpdateFailed(f"Error setting Tado temperature offset: {err}") from err
+
+    async def async_readback_temperature_offset(self, device_id: str):
+        """Read a single X device after an explicit offset write.
+
+        Fall back to the existing rooms list only if the direct device response
+        does not include the offset. No full poll or change to poll frequency.
+        Do not mark a stale room snapshot fresh merely because this succeeds.
+        """
+        from .offset_helpers import reported_offset
+
+        if not self.is_x or device_id not in self.data.get("device", {}):
+            raise HomeAssistantError("Unknown Tado X device for offset readback")
+        try:
+            device = await self._async_tado_call(self._tado.get_device_info, device_id)
+            if not isinstance(device, dict) or "temperatureOffset" not in device:
+                rooms = await self._async_tado_call(self._tado.get_zones)
+                device = next((
+                    item for room in rooms for item in (room.get("devices") or [])
+                    if isinstance(item, dict) and item.get("serialNumber") == device_id
+                ), {})
+        except RequestException as err:
+            raise HomeAssistantError(f"Offset readback failed: {err}") from err
+        snapshot = {
+            **self.data["device"][device_id],
+            "temperatureOffset": device.get("temperatureOffset"),
+            "temperatureOffsetReported": "temperatureOffset" in device,
+        }
+        self.data = {**self.data, "device": {
+            **self.data["device"], device_id: snapshot,
+        }}
+        self.async_update_listeners()
+        return reported_offset(snapshot)
 
     async def set_meter_reading(self, reading: int) -> dict[str, Any]:
         """Send meter reading to Tado."""

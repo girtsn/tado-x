@@ -543,3 +543,38 @@ x_room_schedule_status:
       selector:
         config_entry:
           integration: tado
+
+
+x_configure_temperature_reference:
+  name: Configure independent room temperature
+  description: Associate existing independent Home Assistant temperature sensors with a Tado room. Requires the optional household energy feature. Local configuration only.
+  fields:
+    config_entry:
+      name: Tado configuration entry
+      selector:
+        config_entry:
+          integration: tado
+    room_id:
+      name: Tado room ID
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 999999
+          mode: box
+    primary_sensor:
+      name: Primary independent temperature sensor
+      description: Omit to clear the mapping.
+      selector:
+        entity:
+          filter:
+            domain: sensor
+            device_class: temperature
+    additional_sensors:
+      name: Additional independent temperature sensors
+      selector:
+        entity:
+          multiple: true
+          filter:
+            domain: sensor
+            device_class: temperature

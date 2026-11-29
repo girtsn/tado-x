@@ -1,12 +1,13 @@
 """Services for the Tado integration."""
 
 import logging
+from datetime import datetime, timezone
 
 import voluptuous as vol
 
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import selector
+from homeassistant.helpers import selector, entity_registry as er
 
 from .tadox_ext import DAYS, TadoXClient, canonical_day, schedule_signature
 from .heat_allocation import (
@@ -17,6 +18,7 @@ from .heat_allocation import (
 from .radiator_inventory import radiator_capacity_report, GROUP_PHYSICAL_IDS
 from .room_override import room_override_report, observed_home_mode
 from .x_features import energy_enabled
+from .optimisation_helpers import REFERENCE_OPTION
 
 from .const import (
     ATTR_MESSAGE,
@@ -275,6 +277,57 @@ def setup_services(
 
 
     if household and not energy_registered:
+
+        async def x_configure_temperature_reference(call: ServiceCall) -> dict:
+            """Associate existing independent HA sensors; change local metadata only."""
+            main = get_x_coordinator(call, energy=True)
+            room_id = str(call.data["room_id"])
+            if room_id not in {str(z["id"]) for z in main.zones}:
+                raise ServiceValidationError("Unknown Tado room ID")
+            primary = call.data.get("primary_sensor") or None
+            additional = list(dict.fromkeys(call.data.get("additional_sensors", [])))
+            additional = [s for s in additional if s != primary]
+            if not primary and additional:
+                raise ServiceValidationError("Select a primary independent sensor first")
+            if len(additional) > 5:
+                raise ServiceValidationError("At most five additional sensors")
+            registry = er.async_get(hass)
+            for entity_id in ([primary] if primary else []) + additional:
+                state = hass.states.get(entity_id)
+                registered = registry.async_get(entity_id)
+                if (not state or not entity_id.startswith("sensor.")
+                    or state.attributes.get("device_class") != "temperature"
+                    or state.attributes.get("unit_of_measurement") not in ("°C", "°F", "K")
+                    or (registered and registered.platform == DOMAIN)
+                    or state.attributes.get("tado_home_id") is not None):
+                    raise ServiceValidationError(f"Not an independent HA temperature sensor: {entity_id}")
+            entry = main.config_entry
+            mapping = dict(entry.options.get(REFERENCE_OPTION, {}))
+            previous = mapping.get(room_id, {})
+            if primary:
+                if (previous.get("primary") != primary
+                    or previous.get("additional", []) != additional):
+                    mapping[room_id] = {
+                        "primary": primary, "additional": additional,
+                        "changed_at": datetime.now(timezone.utc).isoformat(),
+                    }
+            else:
+                mapping.pop(room_id, None)
+            hass.config_entries.async_update_entry(
+                entry, options={**entry.options, REFERENCE_OPTION: mapping})
+            main.async_update_listeners()
+            return {"room_id": int(room_id), "mapping": mapping.get(room_id),
+                    "tado_settings_changed": False}
+
+        hass.services.async_register(
+            DOMAIN, "x_configure_temperature_reference", x_configure_temperature_reference,
+            schema=vol.Schema({**home,
+                vol.Required("room_id"): vol.All(vol.Coerce(int), vol.Range(min=1)),
+                vol.Optional("primary_sensor", default=""): str,
+                vol.Optional("additional_sensors", default=[]): [str],
+            }), supports_response=SupportsResponse.OPTIONAL,
+        )
+
         async def x_compute_estimates(call: ServiceCall) -> dict:
             main = get_x_coordinator(call, energy=True)
             async with main.x_allocation_lock:

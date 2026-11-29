@@ -33,6 +33,9 @@ from .const import (
 from .coordinator import TadoDataUpdateCoordinator
 from .entity import TadoHomeEntity, TadoZoneEntity
 from .presence_mode import effective_presence, selected_presence_mode
+from .offset_helpers import room_offset_devices
+from .x_device_offsets import TadoXDeviceOffsetHistory, TadoXRoomMeasurementSensor
+from .x_features import energy_enabled
 from .room_override import room_override_report, observed_home_mode, _read_zone
 from .x_entities import (
     TadoXAdaptedFlowSensor,
@@ -264,6 +267,13 @@ async def async_setup_entry(
     if tado.is_x:
         entities.append(TadoXLastSuccessfulUpdateSensor(tado))
         entities.append(TadoXEffectivePresenceSensor(tado))
+        entities.extend(TadoXRoomMeasurementSensor(tado, zone) for zone in zones)
+        entities.extend(TadoXDeviceOffsetHistory(tado, zone, serial)
+                        for zone, serial in room_offset_devices(zones, tado.data.get("device", {})))
+        if energy_enabled(entry):
+            from .x_optimisation import TadoXOptimisationSensor, METRICS
+            entities.extend(TadoXOptimisationSensor(tado, zone, metric)
+                            for zone in zones for metric in METRICS)
     if tado.is_x and getattr(tado, "x_heating_modes", None):
         entities.append(TadoXHeatingHomeModeSensor(tado))
         entities.extend([
@@ -517,4 +527,11 @@ class TadoZoneSensor(TadoZoneEntity, SensorEntity):
             self._attr_extra_state_attributes = self.entity_description.attributes_fn(
                 tado_zone_data
             )
+        if self.coordinator.is_x:
+            self._attr_extra_state_attributes = {
+                **(self._attr_extra_state_attributes or {}),
+                "tado_home_id": str(self.coordinator.home_id),
+                "tado_room_id": str(self.zone_id),
+                "tado_room_metric": self.entity_description.key,
+            }
         super()._handle_coordinator_update()
