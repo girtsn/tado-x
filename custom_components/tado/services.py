@@ -291,6 +291,7 @@ def setup_services(
                 raise ServiceValidationError("Select a primary independent sensor first")
             if len(additional) > 5:
                 raise ServiceValidationError("At most five additional sensors")
+            from .area_reference import nonphysical_measurement
             registry = er.async_get(hass)
             for entity_id in ([primary] if primary else []) + additional:
                 state = hass.states.get(entity_id)
@@ -299,7 +300,8 @@ def setup_services(
                     or state.attributes.get("device_class") != "temperature"
                     or state.attributes.get("unit_of_measurement") not in ("°C", "°F", "K")
                     or (registered and registered.platform == DOMAIN)
-                    or state.attributes.get("tado_home_id") is not None):
+                    or state.attributes.get("tado_home_id") is not None
+                    or nonphysical_measurement(entity_id, state.name, state.attributes)):
                     raise ServiceValidationError(f"Not an independent HA temperature sensor: {entity_id}")
             entry = main.config_entry
             mapping = dict(entry.options.get(REFERENCE_OPTION, {}))

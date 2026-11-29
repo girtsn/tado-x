@@ -84,6 +84,15 @@ class AreaDiscoveryTests(unittest.TestCase):
         self.assertEqual(report["sources"], [])
         self.assertIsNone(report["reference"])
 
+    def test_nonphysical_reference_never_auto_selected(self):
+        for name in ("sensor.temperature_deficit", "sensor.independent_reference_temperature", "sensor.temperature_discrepancy"):
+            self.assertFalse(mod.independent_candidate(entry(name, area="a"), state(0)))
+        self.assertFalse(mod.independent_candidate(entry("sensor.renamed", area="a"),
+                         state(22, measurement_role="aggregate", is_physical_measurement=False)))
+        self.assertTrue(mod.independent_candidate(entry("sensor.real_temperature", area="a"), state(22)))
+        states = {"sensor.temperature_deficit": state(0)}
+        self.assertIsNone(mod.reference_report({"primary":"sensor.temperature_deficit"}, [], states, NOW)["reference"])
+
     def test_manual_primary_no_fallback(self):
         states={"sensor.a":state(20),"sensor.b":state(22),"sensor.old":state(21,120)}
         report=mod.reference_report({"primary":"sensor.a","additional":["sensor.b"]},["sensor.b"],states,NOW)

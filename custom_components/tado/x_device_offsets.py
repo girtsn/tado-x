@@ -46,6 +46,7 @@ class TadoXDeviceOffsetNumber(TadoZoneEntity, NumberEntity):
             "tado_device_type": self._device.get("type"),
             "room_name": self.zone_name,
             "feature": "tado_x_device_temperature_offset",
+            "measurement_role": "configuration", "is_physical_measurement": False,
         }
 
     async def async_set_native_value(self, value):
@@ -81,7 +82,8 @@ class TadoXDeviceOffsetHistory(TadoZoneEntity, SensorEntity):
     def extra_state_attributes(self):
         return {"tado_home_id": str(self.coordinator.home_id),
                 "tado_room_id": str(self.zone_id), "tado_device_serial": self._serial,
-                "feature": "tado_x_device_offset_history"}
+                "feature": "tado_x_device_offset_history",
+                "measurement_role": "configuration", "is_physical_measurement": False}
 
 
 class TadoXRoomMeasurementSensor(TadoZoneEntity, SensorEntity):
@@ -112,6 +114,7 @@ class TadoXRoomMeasurementSensor(TadoZoneEntity, SensorEntity):
             **report, **offset_consistency(report, temperature), "tado_home_id": str(self.coordinator.home_id),
             "tado_room_id": str(self.zone_id), "room_name": self.zone_name,
             "feature": "tado_x_room_temperature_method",
+            "measurement_role": "derived", "is_physical_measurement": False,
             "reported_room_temperature_celsius": temperature,
             "reported_minus_inferred_offset_celsius": (
                 round(temperature - offset, 2)
