@@ -279,7 +279,7 @@ def setup_services(
     if household and not energy_registered:
 
         async def x_configure_temperature_reference(call: ServiceCall) -> dict:
-            """Associate existing independent HA sensors; change local metadata only."""
+            """Override the automatic Area reference locally; omit primary to restore discovery."""
             main = get_x_coordinator(call, energy=True)
             room_id = str(call.data["room_id"])
             if room_id not in {str(z["id"]) for z in main.zones}:

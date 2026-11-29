@@ -1,5 +1,11 @@
 # tado X integration — Home Assistant fork
 
+## v2026.11.35 — automatic independent temperature discovery
+
+With the existing optional household-energy setting enabled, Heating → Optimisation automatically discovers registered independent temperature sensors in each Tado room’s Home Assistant Area. Entity-level Area assignment takes precedence over the device Area. Room-device assignments are preferred to an exact, unique Area-name match. The median of fresh readings is used when multiple sensors exist; individual readings and their spread remain visible. No manual mapping is required. Existing manual primary selections remain effective, and choosing Automatic removes the override. Ambiguous or shared Areas are flagged rather than guessed. Standard Tado X installations are unaffected; no additional cloud polls or other integration changes.
+
+See [release notes](RELEASE_NOTES_2026.11.35.md).
+
 ## v2026.11.34 — device offsets and opt-in heating optimisation
 
 The standard Heating Overview now lists each physical Tado X device and its editable temperature offset, inferred room measurement method and offset history. Writes target a serial number and require a cloud readback. The room temperature is not corrected again by HA. The legacy climate offset service is preserved.

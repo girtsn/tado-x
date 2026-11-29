@@ -1,6 +1,6 @@
 {
   "domain": "tado",
-  "version": "2026.11.34",
+  "version": "2026.11.35",
   "name": "Tado",
   "codeowners": [
     "@erwindouna"

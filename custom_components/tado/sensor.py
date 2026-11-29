@@ -272,7 +272,9 @@ async def async_setup_entry(
                         for zone, serial in room_offset_devices(zones, tado.data.get("device", {})))
         if energy_enabled(entry):
             from .x_optimisation import TadoXOptimisationSensor, METRICS
-            entities.extend(TadoXOptimisationSensor(tado, zone, metric)
+            from .area_reference import AreaReferenceDiscovery
+            discovery = AreaReferenceDiscovery(hass, tado)
+            entities.extend(TadoXOptimisationSensor(tado, zone, metric, discovery)
                             for zone in zones for metric in METRICS)
     if tado.is_x and getattr(tado, "x_heating_modes", None):
         entities.append(TadoXHeatingHomeModeSensor(tado))

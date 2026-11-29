@@ -1,0 +1,159 @@
+"""Local HA area discovery for the opt-in household heating diagnostics."""
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+import re
+from statistics import median
+
+from .optimisation_helpers import REFERENCE_OPTION, reference_temperature
+
+
+def normalized_area_name(name):
+    """Only match full area names, not substrings or sensor entity names."""
+    return re.sub(r"[^\w]+", " ", str(name or "").casefold()).strip()
+
+
+def effective_area(entry, devices):
+    """Entity assignment takes precedence over the parent device assignment."""
+    if entry is None:
+        return None
+    if getattr(entry, "area_id", None):
+        return entry.area_id
+    device = devices.get(getattr(entry, "device_id", None))
+    return getattr(device, "area_id", None)
+
+
+def resolve_room_area(room_name, climate, room_device, physical_devices, areas):
+    """Prefer explicit HA registry assignments; conservative name fallback."""
+    if getattr(climate, "area_id", None):
+        return climate.area_id, "climate_entity_area"
+    if getattr(room_device, "area_id", None):
+        return room_device.area_id, "tado_room_device_area"
+    physical_areas = {d.area_id for d in physical_devices
+                      if d is not None and getattr(d, "area_id", None)}
+    if len(physical_areas) == 1:
+        return next(iter(physical_areas)), "physical_device_area"
+    if len(physical_areas) > 1:
+        return None, "conflicting_device_areas"
+    name = normalized_area_name(room_name)
+    matches = [area_id for area_id, area_name in areas.items()
+               if name and normalized_area_name(area_name) == name]
+    if len(matches) == 1:
+        return matches[0], "exact_area_name"
+    return None, "ambiguous_area_name" if matches else "no_area"
+
+
+def independent_candidate(entry, state):
+    """Exclude Tado, disabled and device diagnostic entities from auto discovery."""
+    if not entry.entity_id.startswith("sensor.") or getattr(entry, "disabled_by", None) is not None:
+        return False
+    if getattr(entry, "platform", None) == "tado" or getattr(entry, "entity_category", None) == "diagnostic":
+        return False
+    attrs = getattr(state, "attributes", {}) or {}
+    if attrs.get("tado_home_id") is not None:
+        return False
+    device_class = attrs.get("device_class") or getattr(entry, "device_class", None) or getattr(entry, "original_device_class", None)
+    return device_class == "temperature"
+
+
+def automatic_candidates(entries, devices, states):
+    """Index registered independent temperature entities by their effective Area."""
+    by_area = defaultdict(list)
+    for entry in entries:
+        if independent_candidate(entry, states.get(entry.entity_id)):
+            area = effective_area(entry, devices)
+            if area:
+                by_area[area].append(entry.entity_id)
+    return {area: sorted(set(ids)) for area, ids in by_area.items()}
+
+
+def reference_report(mapping, candidates, states, now=None):
+    """Use median of fresh auto sources; a manual primary is never silently replaced."""
+    now = now or datetime.now(timezone.utc)
+    primary = mapping.get("primary") or None
+    additional = list(dict.fromkeys(mapping.get("additional") or []))
+    mode = "manual" if primary else "automatic"
+    ids = list(dict.fromkeys(([primary] + additional) if primary else candidates))
+    readings = {entity_id: reference_temperature(states.get(entity_id), now) for entity_id in ids}
+    valid = [v for v in readings.values() if v is not None]
+    reference = readings.get(primary) if primary else (median(valid) if valid else None)
+    return {
+        "mode": mode,
+        "primary": primary,
+        "additional": [i for i in ids if i != primary],
+        "sources": ids,
+        "automatic_candidates": list(candidates),
+        "readings_celsius": readings,
+        "reference": reference,
+        "spread": round(max(valid) - min(valid), 3) if len(valid) >= 2 else None,
+        "valid_count": len(valid),
+        "changed_at": mapping.get("changed_at"),
+    }
+
+
+class AreaReferenceDiscovery:
+    """One registry snapshot per normal Tado update, shared across all metrics.
+
+    Constructed only when the household option is enabled. No registry writes,
+    subscriptions, extra timers, cloud calls or independent integration changes.
+    """
+
+    def __init__(self, hass, main):
+        self.hass = hass
+        self.main = main
+        self._key = None
+        self._rooms = {}
+
+    def room(self, zone_id):
+        # Normal polling refreshes the timestamp; local mapping changes also
+        # invalidate the cache when the service notifies coordinator listeners.
+        mapping = self.main.config_entry.options.get(REFERENCE_OPTION, {})
+        key = (self.main.last_successful_update, repr(mapping))
+        if key != self._key:
+            self._rooms = self._discover(mapping)
+            self._key = key
+        return self._rooms.get(str(zone_id), {})
+
+    def _discover(self, mapping):
+        from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
+
+        area_registry = ar.async_get(self.hass)
+        device_registry = dr.async_get(self.hass)
+        entity_registry = er.async_get(self.hass)
+        areas = {a.id: a.name for a in area_registry.areas.values()}
+        devices = device_registry.devices
+        states = self.hass.states
+        candidates_by_area = automatic_candidates(entity_registry.entities.values(), devices, states)
+        room_areas = {}
+        for zone in self.main.zones:
+            rid = str(zone["id"])
+            uid = f"{zone['type']} {zone['id']} {self.main.home_id}"
+            climate_id = entity_registry.async_get_entity_id("climate", "tado", uid)
+            climate = entity_registry.async_get(climate_id) if climate_id else None
+            room_device = device_registry.async_get_device(
+                identifiers={("tado", f"{self.main.home_id}_{rid}")})
+            physical = []
+            for member in zone.get("devices") or []:
+                serial = member.get("serialNumber") if isinstance(member, dict) else None
+                if serial:
+                    physical.append(device_registry.async_get_device(identifiers={("tado", serial)}))
+            area_id, reason = resolve_room_area(zone.get("name"), climate, room_device, physical, areas)
+            if area_id is not None and area_id not in areas:
+                area_id, reason = None, "area_missing"
+            room_areas[rid] = (area_id, reason)
+        counts = Counter(area for area, _ in room_areas.values() if area)
+        now = datetime.now(timezone.utc)
+        result = {}
+        for rid, (area_id, reason) in room_areas.items():
+            # Sharing one area across several Tado rooms is ambiguous; never
+            # silently use the same sensor pool for both.
+            shared = bool(area_id and counts[area_id] > 1)
+            candidates = candidates_by_area.get(area_id, []) if not shared else []
+            manual = mapping.get(rid, {})
+            report = reference_report(manual if isinstance(manual, dict) else {}, candidates, states, now)
+            report.update({
+                "area_id": area_id,
+                "area_name": areas.get(area_id),
+                "area_resolution": "shared_area" if shared else reason,
+            })
+            result[rid] = report
+        return result
