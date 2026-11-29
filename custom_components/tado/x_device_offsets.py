@@ -5,7 +5,7 @@ from homeassistant.const import EntityCategory, UnitOfTemperature
 from homeassistant.exceptions import HomeAssistantError
 
 from .entity import TadoZoneEntity
-from .offset_helpers import reported_offset, validate_offset, room_measurement, finite_number
+from .offset_helpers import reported_offset, set_and_confirm_offset, room_measurement, finite_number
 
 
 class TadoXDeviceOffsetNumber(TadoZoneEntity, NumberEntity):
@@ -52,15 +52,9 @@ class TadoXDeviceOffsetNumber(TadoZoneEntity, NumberEntity):
         if not self.available:
             raise HomeAssistantError("Temperature offset unavailable for this device")
         try:
-            offset = validate_offset(value)
-        except ValueError as err:
+            await set_and_confirm_offset(self.coordinator, self._serial, value)
+        except (ValueError, RuntimeError) as err:
             raise HomeAssistantError(str(err)) from err
-        await self.coordinator.set_temperature_offset(self._serial, offset)
-        await self.coordinator.async_refresh()
-        if not self.available or abs(self.native_value - offset) > 0.05:
-            raise HomeAssistantError(
-                "Tado did not confirm the new offset on readback; check the app"
-            )
 
 
 class TadoXDeviceOffsetHistory(TadoZoneEntity, SensorEntity):

@@ -88,3 +88,13 @@ def room_measurement(zone, devices):
         "reference_is_inferred": True,
         "room_api_offset_inclusion_verified": False,
     }
+
+
+async def set_and_confirm_offset(coordinator, serial, value):
+    """Send an explicit serial-specific write and verify its returned value."""
+    value = validate_offset(value)
+    await coordinator.set_temperature_offset(serial, value)
+    actual = await coordinator.async_readback_temperature_offset(serial)
+    if finite_number(actual) is None or abs(actual - value) > 0.05:
+        raise RuntimeError("Tado did not confirm the new offset on readback; check the app")
+    return actual

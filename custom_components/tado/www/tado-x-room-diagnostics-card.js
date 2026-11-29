@@ -1,6 +1,7 @@
 /* Device offsets for all X homes; local room analysis only when opted in. */
 const version=(new URL(import.meta.url).searchParams.get("v")||"dev").replace(/\./g,"-");
 const scoped=name=>name+"-v"+version;
+const {xhZone}=await import("./x-date-range-picker.js?v="+encodeURIComponent(new URL(import.meta.url).searchParams.get("v")||"dev"));
 const num=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))?Number(v):null;
 const fmt=(v,unit="")=>v==null?"—":Number(v).toLocaleString(undefined,{maximumFractionDigits:1})+unit;
 const nameOf=s=>s?.attributes?.friendly_name||s?.entity_id||"";
@@ -72,7 +73,7 @@ class DeviceOffsets extends Base{
     if(key!==this._key){this._key=key;this._render();}}
   connectedCallback(){this._render();}
   _render(){if(!this._hass)return;const card=this._card();
-    card.append(element("p","Device-specific calibration. Open the native HA number control to edit an individual device; the cloud readback must confirm the value.","note"));
+    card.append(element("p","Device-specific calibration. Open the native HA number control to edit an individual device; the cloud readback must confirm the value. The reported room temperature refreshes on the next normal poll.","note"));
     const states=this._states(),rooms=this._rooms();
     if(!rooms.length){card.append(element("p","No room measurement inventory is available yet.","note"));return;}
     for(const room of rooms){
@@ -158,7 +159,7 @@ class Optimisation extends Base{
     try{
       const result=await Promise.allSettled([
         ids.length?this._hass.callWS({type:"recorder/statistics_during_period",start_time:start.toISOString(),end_time:end.toISOString(),statistic_ids:ids,period,types:["mean"]}):Promise.resolve({}),
-        this._call("x_heating_allocation_history",{start_time:start.toISOString(),end_time:end.toISOString(),time_zone:this._hass.config?.time_zone||"UTC"}),
+        this._call("x_heating_allocation_history",{start_time:start.toISOString(),end_time:end.toISOString(),time_zone:xhZone(this._hass)}),
         this._call("x_radiator_capacity_report",{}),
       ]);
       if(request!==this._request)return;
@@ -264,6 +265,9 @@ class Optimisation extends Base{
         " · Current Tado: "+fmt(celsius(num(room.metrics.temperature?.state),room.metrics.temperature?.attributes?.unit_of_measurement)," °C"),"note"));
       const delta=this._mean(room,"temperature_discrepancy"),deficit=this._mean(room,"temperature_deficit");
       d.append(element("p","Mean discrepancy: "+fmt(delta.mean," °C")+" · Mean deficit: "+fmt(deficit.mean," °C")+" · Comparison buckets: "+delta.count+" ("+this._period+")","note"));
+      const idle=this._mean(room,"discrepancy_idle"),active=this._mean(room,"discrepancy_active");
+      d.append(element("p","Tado minus reference while idle: "+fmt(idle.mean," °C")+" ("+idle.count+" buckets) · while demand ≥50%: "+fmt(active.mean," °C")+" ("+active.count+" buckets). Conditional samples, not exact durations.","note"));
+      d.append(element("p","Mean target: "+fmt(this._cMean(room,"target_temperature")," °C"),"note"));
       if(delta.mean!=null&&delta.coveredHours>=24)d.append(element("p","Indicative offset adjustment: "+fmt(-delta.mean," °C")+" relative to the existing setting; verify sensor location and reference device before applying. Not an automatic recommendation.","note"));
       if(mapping.changed)d.append(element("p","Mapping last changed: "+new Date(mapping.changed).toLocaleString()+". A range crossing this date may include older reference mappings.","note"));
       d.append(this._chart(room));

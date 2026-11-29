@@ -1,5 +1,13 @@
 # tado X integration — Home Assistant fork
 
+## v2026.11.34 — device offsets and opt-in heating optimisation
+
+The standard Heating Overview now lists each physical Tado X device and its editable temperature offset, inferred room measurement method and offset history. Writes target a serial number and require a cloud readback. The room temperature is not corrected again by HA. The legacy climate offset service is preserved.
+
+The existing optional household-energy switch also enables **Optimisation**, independent local temperature-sensor mappings and paired Recorder diagnostics. With the option off, there are no household diagnostics or new history queries. Use the Optimisation tab to select primary and additional sensors for each room. Existing gas-allocation statistics are preserved; Consumption moves to its own tab for opted-in installations. No other integration changes are needed.
+
+See [the release notes](RELEASE_NOTES_2026.11.34.md) for limitations, setup and validation.
+
 ## v2026.11.25 — Home/Away/Auto control and effective-presence history
 
 The Tado home already exposes a **Presence** selector (Home / Away / Auto).

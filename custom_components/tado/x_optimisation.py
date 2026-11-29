@@ -11,6 +11,8 @@ METRICS = {
     "reference_temperature": ("Independent reference temperature", "°C", True),
     "target_temperature": ("Heating target temperature history", "°C", True),
     "temperature_discrepancy": ("Temperature discrepancy Tado minus reference", "°C", False),
+    "discrepancy_idle": ("Temperature discrepancy while idle", "°C", False),
+    "discrepancy_active": ("Temperature discrepancy while demand at least 50 percent", "°C", False),
     "temperature_deficit": ("Temperature deficit", "°C", False),
     "high_demand": ("High heating demand percentage", "%", False),
     "heating_above_target": ("Heating demand above reference target percentage", "%", False),

@@ -50,10 +50,13 @@ def diagnostic_metrics(room_temperature, target, demand, reference):
         demand = None
     if target is not None and not 5 <= target <= 35:
         target = None
+    delta = round(room - ref, 3) if room is not None and ref is not None else None
     return {
         "reference_temperature": ref,
         "target_temperature": target,
-        "temperature_discrepancy": round(room - ref, 3) if room is not None and ref is not None else None,
+        "temperature_discrepancy": delta,
+        "discrepancy_idle": delta if demand == 0 else None,
+        "discrepancy_active": delta if demand is not None and demand >= 50 else None,
         "temperature_deficit": round(max(0.0, target - ref), 3) if target is not None and ref is not None else None,
         "high_demand": (100 if demand >= 80 else 0) if demand is not None else None,
         "heating_above_target": (100 if demand >= 10 and ref > target + 0.3 else 0)

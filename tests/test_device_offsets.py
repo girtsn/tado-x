@@ -31,5 +31,25 @@ class DeviceOffsetTests(unittest.TestCase):
         self.assertIsNone(mod.reported_offset({"temperatureOffsetReported": True, "temperatureOffset": None}))
 
 
+class OffsetWriteTests(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_device_and_confirmed_readback(self):
+        from unittest.mock import AsyncMock
+        from types import SimpleNamespace
+        main = SimpleNamespace(set_temperature_offset=AsyncMock(),
+                               async_readback_temperature_offset=AsyncMock(return_value=0))
+        self.assertEqual(await mod.set_and_confirm_offset(main, "SU1", 0), 0)
+        main.set_temperature_offset.assert_awaited_once_with("SU1", 0)
+        main.async_readback_temperature_offset.assert_awaited_once_with("SU1")
+
+    async def test_mismatch_is_not_reported_as_success(self):
+        from unittest.mock import AsyncMock
+        from types import SimpleNamespace
+        main = SimpleNamespace(set_temperature_offset=AsyncMock(),
+                               async_readback_temperature_offset=AsyncMock(return_value=-1))
+        with self.assertRaises(RuntimeError):
+            await mod.set_and_confirm_offset(main, "VA2", 0)
+        main.set_temperature_offset.assert_awaited_once_with("VA2", 0)
+
+
 if __name__ == "__main__":
     unittest.main()
