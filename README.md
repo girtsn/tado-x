@@ -1,5 +1,9 @@
 # tado X integration — Home Assistant fork
 
+## v2026.11.36 — ambient-only discovery and retrospective diagnostics
+
+Automatic temperature discovery reuses the conservative House Climate Monitor classification rules, excludes appliance temperatures (including towel dryers) and supports local individual exclusions. Heating Optimisation reconstructs aligned historical reference comparisons from existing Recorder statistics using the current source selection; recent retained climate target history is used when available. Current readings are separate. Offset writes retry readback without resending the write. Device measurements show calculated corrected temperature and consistency, not a claim of independent verification. See [release notes](RELEASE_NOTES_2026.11.36.md).
+
 ## v2026.11.35 — automatic independent temperature discovery
 
 With the existing optional household-energy setting enabled, Heating → Optimisation automatically discovers registered independent temperature sensors in each Tado room’s Home Assistant Area. Entity-level Area assignment takes precedence over the device Area. Room-device assignments are preferred to an exact, unique Area-name match. The median of fresh readings is used when multiple sensors exist; individual readings and their spread remain visible. No manual mapping is required. Existing manual primary selections remain effective, and choosing Automatic removes the override. Ambiguous or shared Areas are flagged rather than guessed. Standard Tado X installations are unaffected; no additional cloud polls or other integration changes.

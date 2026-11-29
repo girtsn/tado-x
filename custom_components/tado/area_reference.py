@@ -7,6 +7,35 @@ from statistics import median
 from .optimisation_helpers import REFERENCE_OPTION, reference_temperature
 
 
+# Ambient classification rules reused from House Climate Monitor discovery.py.
+NON_AMBIENT = (
+    "outdoor", "outside", "yard motion", "garden", "outside yard", "sauna",
+    "setpoint", "set_point", "target", "threshold", "effective", "dhw",
+    "heating element", "towel dryer", "flow temperature", "flow_temp",
+    "water heater", "boiler flow", "return temperature", "return_temp",
+    "battery", "inverter", "cpu", "gpu", "drive ", "disk", "nas ",
+    "syno_", "syno-", "unifi", "switch", "rackmount", "power supply",
+    "server", "processor", "charging", "temp a", "temp b", "heatsink",
+    "state of charge", "calibration", "history", "forecast", "limit",
+    "heat pump compressor", "hot water", "pcb", "interface temperature",
+    "24h", "24 hour", "average", "moving average", "statistics", "rolling",
+)
+# Some integrations (notably Renson Waves) publish configuration bounds as
+# sensor.* entities with a humidity device class and '%' unit. These are NOT
+# measurements and must never participate in monitoring, even if an old
+# selection override explicitly included them.
+CONFIGURATION_WORDS = {"minimum", "maximum", "min", "max", "threshold", "setpoint", "limit"}
+CONFIGURATION_REASON = "configuration limit / min-max setting, not a live measurement"
+
+
+def is_configuration_value(entity_id: str, name: str) -> bool:
+    """Identify numeric configuration limits independent of device class/unit."""
+    words = set(re.findall(r"[a-z0-9]+", f"{entity_id} {name}".lower()))
+    return bool(CONFIGURATION_WORDS & words or {"set", "point"} <= words or {"upper", "bound"} <= words or {"lower", "bound"} <= words)
+
+
+
+
 def normalized_area_name(name):
     """Only match full area names, not substrings or sensor entity names."""
     return re.sub(r"[^\w]+", " ", str(name or "").casefold()).strip()
@@ -66,6 +95,10 @@ def appliance_temperature(entry, state, devices):
               getattr(entry, "name", None), getattr(entry, "original_name", None),
               getattr(device, "name", None), getattr(device, "name_by_user", None),
               getattr(device, "manufacturer", None), getattr(device, "model", None)]
+    name = str(attrs.get("friendly_name") or getattr(entry, "name", None) or entry.entity_id)
+    source_label = (entry.entity_id + " " + name).lower().replace("_", " ")
+    if is_configuration_value(entry.entity_id, name) or any(word in source_label for word in NON_AMBIENT):
+        return True
     label = normalized_area_name(" ".join(str(v) for v in fields if v)).replace("_", " ")
     return bool(re.search(r"\b(towel (dryer|warmer|radiator|rail)|towel(dryer|warmer)|vipera|handdoek(droger|radiator)|seche serviettes|sèche serviettes|internal temperature|device temperature|cpu temperature|chip temperature|surface temperature|water temperature|flow temperature|return temperature|target temperature|setpoint)\b", label))
 

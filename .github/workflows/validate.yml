@@ -33,6 +33,8 @@ jobs:
         run: node tests/test_date_range_locale.cjs
       - name: Test categorical presence history
         run: node tests/test_presence_history.cjs
+      - name: Test retrospective heating comparisons
+        run: node tests/test_retrospective_heating.cjs
       - name: Validate manifest and JSON translations
         run: |
           python - <<'PY'
