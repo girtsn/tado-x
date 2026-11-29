@@ -1,6 +1,6 @@
 """Optional household-only heating comparison sensors, no cloud polling."""
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import EntityCategory, UnitOfTemperature
 
 from .entity import TadoZoneEntity
 from .optimisation_helpers import STALE_SECONDS, diagnostic_metrics
@@ -25,6 +25,7 @@ class TadoXOptimisationSensor(TadoZoneEntity, SensorEntity):
     """Sample local independent temperature with the normal room coordinator."""
 
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, main, zone, metric, discovery: AreaReferenceDiscovery):
         super().__init__(zone["name"], main.home_id, zone["id"], main)
@@ -68,6 +69,10 @@ class TadoXOptimisationSensor(TadoZoneEntity, SensorEntity):
         return {
             "feature": "tado_x_household_optimisation",
             "metric": self._metric,
+            "measurement_role": ("aggregate" if self._metric == "reference_temperature" else
+                                 "configuration" if self._metric == "target_temperature" else
+                                 "conditional" if self._metric in ("discrepancy_idle", "discrepancy_active") else "derived"),
+            "is_physical_measurement": False,
             "tado_home_id": str(self.coordinator.home_id),
             "tado_room_id": str(self.zone_id),
             "room_name": self.zone_name,

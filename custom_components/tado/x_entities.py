@@ -5,7 +5,7 @@ from __future__ import annotations
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import EntityCategory, UnitOfTemperature
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -140,6 +140,7 @@ class TadoXAdaptedFlowSensor(TadoXSettingsEntity, SensorEntity):
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, settings, main):
         super().__init__(settings, main, "flow_optimized_limit")
@@ -154,7 +155,8 @@ class TadoXAdaptedFlowSensor(TadoXSettingsEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        return {"meaning": "tado-calculated maximum (not measured boiler flow)"}
+        return {"meaning": "tado-calculated maximum (not measured boiler flow)",
+                "measurement_role": "configuration", "is_physical_measurement": False}
 
 
 class TadoXRoomCapacityNumber(TadoZoneEntity, NumberEntity):
@@ -229,6 +231,7 @@ class TadoXSettingHistorySensor(TadoXSettingsEntity, SensorEntity):
 
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
 
     def __init__(self, settings, main, suffix, name, path):
@@ -245,6 +248,10 @@ class TadoXSettingHistorySensor(TadoXSettingsEntity, SensorEntity):
         value = self._item(self._path)
         return value if type(value) in (int, float) else None
 
+    @property
+    def extra_state_attributes(self):
+        return {"measurement_role": "configuration", "is_physical_measurement": False}
+
 
 class TadoXAdaptationEnabledPercentSensor(TadoXSettingsEntity, SensorEntity):
     """A 0 or 100% numerical sensor, so monthly mean is % time enabled."""
@@ -253,6 +260,7 @@ class TadoXAdaptationEnabledPercentSensor(TadoXSettingsEntity, SensorEntity):
     _attr_icon = "mdi:autorenew"
     _attr_native_unit_of_measurement = "%"
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, settings, main):
         super().__init__(settings, main, "flow_adaptation_enabled_history")
@@ -265,3 +273,8 @@ class TadoXAdaptationEnabledPercentSensor(TadoXSettingsEntity, SensorEntity):
     def native_value(self):
         state = self._item("flow.autoAdaptation.enabled")
         return 100 if state is True else 0 if state is False else None
+
+    @property
+    def extra_state_attributes(self):
+        return {"measurement_role": "configuration", "is_physical_measurement": False}
+

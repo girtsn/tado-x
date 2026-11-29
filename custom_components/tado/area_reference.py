@@ -71,14 +71,28 @@ def resolve_room_area(room_name, climate, room_device, physical_devices, areas):
     return None, "ambiguous_area_name" if matches else "no_area"
 
 
+def nonphysical_measurement(entity_id, name, attrs):
+    """Reject derived or configuration values even if manually selected."""
+    if (attrs.get("measurement_role") in ("derived", "conditional", "configuration", "aggregate")
+            or attrs.get("is_physical_measurement") is False
+            or attrs.get("feature") in ("tado_x_household_optimisation", "tado_x_device_offset_history", "tado_x_room_temperature_method")):
+        return True
+    label = re.sub(r"[^a-z0-9]+", " ", f"{entity_id} {name}".casefold())
+    return any(part in label for part in (
+        "independent reference temperature", "temperature sensor spread", "temperature spread",
+        "temperature discrepancy", "temperature deficit", "temperature difference",
+        "temperature offset", "offset history", "heating target temperature history",
+    ))
+
+
 def independent_candidate(entry, state):
     """Exclude Tado, disabled and device diagnostic entities from auto discovery."""
     if not entry.entity_id.startswith("sensor.") or getattr(entry, "disabled_by", None) is not None:
         return False
-    if getattr(entry, "platform", None) == "tado" or getattr(entry, "entity_category", None) == "diagnostic":
+    if getattr(entry, "platform", None) == "tado" or getattr(entry, "entity_category", None) in {"diagnostic", "config"}:
         return False
     attrs = getattr(state, "attributes", {}) or {}
-    if attrs.get("tado_home_id") is not None:
+    if attrs.get("tado_home_id") is not None or nonphysical_measurement(entry.entity_id, attrs.get("friendly_name", ""), attrs):
         return False
     device_class = attrs.get("device_class") or getattr(entry, "device_class", None) or getattr(entry, "original_device_class", None)
     return device_class == "temperature"
@@ -126,7 +140,13 @@ def reference_report(mapping, candidates, states, now=None):
     mode = "manual" if primary else "automatic"
     excluded = list(dict.fromkeys(mapping.get("excluded") or []))
     ids = list(dict.fromkeys(([primary] + additional) if primary else [i for i in candidates if i not in excluded]))
-    readings = {entity_id: reference_temperature(states.get(entity_id), now) for entity_id in ids}
+    readings = {}
+    for entity_id in ids:
+        state = states.get(entity_id)
+        attrs = getattr(state, "attributes", {}) or {}
+        readings[entity_id] = (None if nonphysical_measurement(entity_id, attrs.get("friendly_name", ""), attrs)
+                               or attrs.get("tado_home_id") is not None
+                               else reference_temperature(state, now))
     valid = [v for v in readings.values() if v is not None]
     reference = readings.get(primary) if primary else (median(valid) if valid else None)
     return {

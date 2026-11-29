@@ -1,5 +1,9 @@
 # tado X integration — Home Assistant fork
 
+## v2026.11.37 — measurement semantics compatibility
+
+All optimisation sensors and setting-history values are tagged as diagnostic/nonphysical, with explicit measurement-role attributes. Existing IDs, units, Recorder state classes, optional feature gates and heating settings are unchanged. Independent sensor discovery and manual reference selection reject analytical values. No extra cloud calls. Offline regression tests added; live HA registry behavior still requires verification.
+
 ## v2026.11.36 — ambient-only discovery and retrospective diagnostics
 
 Automatic temperature discovery reuses the conservative House Climate Monitor classification rules, excludes appliance temperatures (including towel dryers) and supports local individual exclusions. Heating Optimisation reconstructs aligned historical reference comparisons from existing Recorder statistics using the current source selection; recent retained climate target history is used when available. Current readings are separate. Offset writes retry readback without resending the write. Device measurements show calculated corrected temperature and consistency, not a claim of independent verification. See [release notes](RELEASE_NOTES_2026.11.36.md).
