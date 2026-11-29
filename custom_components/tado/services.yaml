@@ -578,3 +578,12 @@ x_configure_temperature_reference:
           filter:
             domain: sensor
             device_class: temperature
+    excluded_sensors:
+      name: Excluded automatic references
+      description: Optional list of sensor entities to ignore in automatic mode.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            domain: sensor
+            device_class: temperature

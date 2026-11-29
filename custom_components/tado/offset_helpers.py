@@ -1,5 +1,9 @@
 """Pure helpers for explicit Tado X device offset selection."""
+import asyncio
+import logging
 from math import isfinite
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def reported_offset(device):
@@ -94,7 +98,39 @@ async def set_and_confirm_offset(coordinator, serial, value):
     """Send an explicit serial-specific write and verify its returned value."""
     value = validate_offset(value)
     await coordinator.set_temperature_offset(serial, value)
-    actual = await coordinator.async_readback_temperature_offset(serial)
-    if finite_number(actual) is None or abs(actual - value) > 0.05:
-        raise RuntimeError("Tado did not confirm the new offset on readback; check the app")
-    return actual
+    actual = None
+    for delay in (0, 2, 5):
+        if delay:
+            await asyncio.sleep(delay)
+        try:
+            actual = await coordinator.async_readback_temperature_offset(serial, expected=value)
+        except Exception as err:
+            # A completed write must not be repeated due to a readback error.
+            _LOGGER.debug("Tado offset readback unavailable: %s", type(err).__name__)
+            continue
+        _LOGGER.debug("Tado offset requested %.1f; readback %s", value, actual)
+        if finite_number(actual) is not None and abs(actual - value) <= 0.05:
+            return actual
+    _LOGGER.warning("Tado accepted an offset write (%.1f), but readback is not yet confirmed; the next normal poll will reconcile it", value)
+    return None
+
+
+def offset_consistency(report, room_temperature):
+    """Compare API measurements, not an independently verified raw sensor."""
+    selected = [d for d in report["devices"] if d["serial"] in report["reference_serials"]]
+    room = finite_number(room_temperature)
+    raw = [d["api_temperature_as_measured"] for d in selected]
+    corrections = [d["offset_celsius"] for d in selected]
+    if room is None or not raw or any(v is None for v in raw + corrections):
+        return {"expected_corrected_celsius": None, "api_measured_mean_celsius": None,
+                "offset_consistency": "unavailable"}
+    measured = sum(raw) / len(raw)
+    corrected = sum(v + o for v, o in zip(raw, corrections)) / len(raw)
+    matches = abs(room - corrected) <= 0.25
+    raw_matches = abs(room - measured) <= 0.25
+    status = ("consistent_but_indistinguishable" if matches and raw_matches else
+              "matches_offset_adjusted" if matches else
+              "matches_unadjusted" if raw_matches else "different_snapshot_or_method")
+    return {"expected_corrected_celsius": round(corrected, 2),
+            "api_measured_mean_celsius": round(measured, 2),
+            "offset_consistency": status}

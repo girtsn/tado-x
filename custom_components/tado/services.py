@@ -304,13 +304,13 @@ def setup_services(
             entry = main.config_entry
             mapping = dict(entry.options.get(REFERENCE_OPTION, {}))
             previous = mapping.get(room_id, {})
-            if primary:
-                if (previous.get("primary") != primary
-                    or previous.get("additional", []) != additional):
-                    mapping[room_id] = {
-                        "primary": primary, "additional": additional,
-                        "changed_at": datetime.now(timezone.utc).isoformat(),
-                    }
+            excluded = list(dict.fromkeys(call.data.get("excluded_sensors", previous.get("excluded", []))))
+            if len(excluded) > 100 or any(not eid.startswith("sensor.") for eid in excluded):
+                raise ServiceValidationError("Invalid excluded sensor list")
+            new = {"primary": primary, "additional": additional, "excluded": excluded}
+            if primary or excluded:
+                if any(previous.get(k, [] if k != "primary" else None) != v for k, v in new.items()):
+                    mapping[room_id] = {**new, "changed_at": datetime.now(timezone.utc).isoformat()}
             else:
                 mapping.pop(room_id, None)
             hass.config_entries.async_update_entry(
@@ -325,6 +325,7 @@ def setup_services(
                 vol.Required("room_id"): vol.All(vol.Coerce(int), vol.Range(min=1)),
                 vol.Optional("primary_sensor", default=""): str,
                 vol.Optional("additional_sensors", default=[]): [str],
+                vol.Optional("excluded_sensors"): [str],
             }), supports_response=SupportsResponse.OPTIONAL,
         )
 

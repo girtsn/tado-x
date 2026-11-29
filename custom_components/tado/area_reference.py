@@ -55,13 +55,32 @@ def independent_candidate(entry, state):
     return device_class == "temperature"
 
 
-def automatic_candidates(entries, devices, states):
+def appliance_temperature(entry, state, devices):
+    """Conservative metadata filter: appliance temperatures are not ambient references.
+
+    Not a platform-wide Tuya exclusion. Explicit manual selection remains possible.
+    """
+    device = devices.get(getattr(entry, "device_id", None))
+    attrs = getattr(state, "attributes", {}) or {}
+    fields = [entry.entity_id, attrs.get("friendly_name"),
+              getattr(entry, "name", None), getattr(entry, "original_name", None),
+              getattr(device, "name", None), getattr(device, "name_by_user", None),
+              getattr(device, "manufacturer", None), getattr(device, "model", None)]
+    label = normalized_area_name(" ".join(str(v) for v in fields if v)).replace("_", " ")
+    return bool(re.search(r"\b(towel (dryer|warmer|radiator|rail)|towel(dryer|warmer)|vipera|handdoek(droger|radiator)|seche serviettes|sèche serviettes|internal temperature|device temperature|cpu temperature|chip temperature|surface temperature|water temperature|flow temperature|return temperature|target temperature|setpoint)\b", label))
+
+
+def automatic_candidates(entries, devices, states, *, rejected=None):
     """Index registered independent temperature entities by their effective Area."""
     by_area = defaultdict(list)
     for entry in entries:
         if independent_candidate(entry, states.get(entry.entity_id)):
             area = effective_area(entry, devices)
             if area:
+                if appliance_temperature(entry, states.get(entry.entity_id), devices):
+                    if rejected is not None:
+                        rejected.setdefault(area, []).append(entry.entity_id)
+                    continue
                 by_area[area].append(entry.entity_id)
     return {area: sorted(set(ids)) for area, ids in by_area.items()}
 
@@ -72,7 +91,8 @@ def reference_report(mapping, candidates, states, now=None):
     primary = mapping.get("primary") or None
     additional = list(dict.fromkeys(mapping.get("additional") or []))
     mode = "manual" if primary else "automatic"
-    ids = list(dict.fromkeys(([primary] + additional) if primary else candidates))
+    excluded = list(dict.fromkeys(mapping.get("excluded") or []))
+    ids = list(dict.fromkeys(([primary] + additional) if primary else [i for i in candidates if i not in excluded]))
     readings = {entity_id: reference_temperature(states.get(entity_id), now) for entity_id in ids}
     valid = [v for v in readings.values() if v is not None]
     reference = readings.get(primary) if primary else (median(valid) if valid else None)
@@ -82,6 +102,7 @@ def reference_report(mapping, candidates, states, now=None):
         "additional": [i for i in ids if i != primary],
         "sources": ids,
         "automatic_candidates": list(candidates),
+        "excluded": excluded,
         "readings_celsius": readings,
         "reference": reference,
         "spread": round(max(valid) - min(valid), 3) if len(valid) >= 2 else None,
@@ -122,12 +143,15 @@ class AreaReferenceDiscovery:
         areas = {a.id: a.name for a in area_registry.areas.values()}
         devices = device_registry.devices
         states = self.hass.states
-        candidates_by_area = automatic_candidates(entity_registry.entities.values(), devices, states)
+        rejected = {}
+        candidates_by_area = automatic_candidates(entity_registry.entities.values(), devices, states, rejected=rejected)
         room_areas = {}
+        climate_ids = {}
         for zone in self.main.zones:
             rid = str(zone["id"])
             uid = f"{zone['type']} {zone['id']} {self.main.home_id}"
             climate_id = entity_registry.async_get_entity_id("climate", "tado", uid)
+            climate_ids[rid] = climate_id
             climate = entity_registry.async_get(climate_id) if climate_id else None
             room_device = device_registry.async_get_device(
                 identifiers={("tado", f"{self.main.home_id}_{rid}")})
@@ -151,9 +175,11 @@ class AreaReferenceDiscovery:
             manual = mapping.get(rid, {})
             report = reference_report(manual if isinstance(manual, dict) else {}, candidates, states, now)
             report.update({
+                "filtered_appliance_sources": sorted(rejected.get(area_id, [])),
                 "area_id": area_id,
                 "area_name": areas.get(area_id),
                 "area_resolution": "shared_area" if shared else reason,
+                "climate_entity_id": climate_ids.get(rid),
             })
             result[rid] = report
         return result

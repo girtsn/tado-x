@@ -5,7 +5,7 @@ from homeassistant.const import EntityCategory, UnitOfTemperature
 from homeassistant.exceptions import HomeAssistantError
 
 from .entity import TadoZoneEntity
-from .offset_helpers import reported_offset, set_and_confirm_offset, room_measurement, finite_number
+from .offset_helpers import reported_offset, set_and_confirm_offset, room_measurement, finite_number, offset_consistency
 
 
 class TadoXDeviceOffsetNumber(TadoZoneEntity, NumberEntity):
@@ -109,7 +109,7 @@ class TadoXRoomMeasurementSensor(TadoZoneEntity, SensorEntity):
         temperature = finite_number(getattr(data, "current_temp", None))
         offset = report["inferred_effective_offset_celsius"]
         return {
-            **report, "tado_home_id": str(self.coordinator.home_id),
+            **report, **offset_consistency(report, temperature), "tado_home_id": str(self.coordinator.home_id),
             "tado_room_id": str(self.zone_id), "room_name": self.zone_name,
             "feature": "tado_x_room_temperature_method",
             "reported_room_temperature_celsius": temperature,

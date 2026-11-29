@@ -71,6 +71,19 @@ class AreaDiscoveryTests(unittest.TestCase):
         self.assertEqual(mod.reference_report({},["sensor.a","sensor.b"],states,NOW)["reference"],21)
         self.assertIsNone(mod.reference_report({},["sensor.bad"],states,NOW)["reference"])
 
+    def test_towel_dryer_and_manual_exclusion(self):
+        devices = {"d": NS(area_id="a", name="Vipera towel dryer")}
+        entities = [entry("sensor.ambient", area="a"), entry("sensor.heater", device="d"),
+                    entry("sensor.internal_temperature", area="a")]
+        states = {e.entity_id: state(20) for e in entities}
+        rejected = {}
+        self.assertEqual(mod.automatic_candidates(entities, devices, states, rejected=rejected),
+                         {"a": ["sensor.ambient"]})
+        self.assertEqual(set(rejected["a"]), {"sensor.heater", "sensor.internal_temperature"})
+        report = mod.reference_report({"excluded": ["sensor.ambient"]}, ["sensor.ambient"], states, NOW)
+        self.assertEqual(report["sources"], [])
+        self.assertIsNone(report["reference"])
+
     def test_manual_primary_no_fallback(self):
         states={"sensor.a":state(20),"sensor.b":state(22),"sensor.old":state(21,120)}
         report=mod.reference_report({"primary":"sensor.a","additional":["sensor.b"]},["sensor.b"],states,NOW)
