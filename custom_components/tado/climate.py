@@ -372,6 +372,7 @@ class TadoClimate(TadoZoneEntity, ClimateEntity):
         self._tado_zone_data = self._tado.data["zone"][self.zone_id]
 
         if self._tado.is_x:
+            self._tado_zone_temp_offset["offset_device_serial"] = self._device_id
             self._tado_zone_temp_offset["offset_celsius"] = self._tado.data["device"][
                 self._device_id
             ][TEMP_OFFSET]

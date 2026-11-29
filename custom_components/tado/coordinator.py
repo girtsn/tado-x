@@ -207,6 +207,7 @@ class TadoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             _LOGGER.debug("Updating device %s", device_short_serial_no)
 
             if self.is_x:
+                device["temperatureOffsetReported"] = "temperatureOffset" in device
                 device[TEMP_OFFSET] = device.get("temperatureOffset", 0)
             else:
                 try:
