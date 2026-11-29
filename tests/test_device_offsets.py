@@ -39,16 +39,28 @@ class OffsetWriteTests(unittest.IsolatedAsyncioTestCase):
                                async_readback_temperature_offset=AsyncMock(return_value=0))
         self.assertEqual(await mod.set_and_confirm_offset(main, "SU1", 0), 0)
         main.set_temperature_offset.assert_awaited_once_with("SU1", 0)
-        main.async_readback_temperature_offset.assert_awaited_once_with("SU1")
+        main.async_readback_temperature_offset.assert_awaited_once_with("SU1", expected=0)
 
     async def test_mismatch_is_not_reported_as_success(self):
         from unittest.mock import AsyncMock
         from types import SimpleNamespace
         main = SimpleNamespace(set_temperature_offset=AsyncMock(),
                                async_readback_temperature_offset=AsyncMock(return_value=-1))
-        with self.assertRaises(RuntimeError):
-            await mod.set_and_confirm_offset(main, "VA2", 0)
+        from unittest.mock import patch
+        with patch.object(mod.asyncio, "sleep", new=AsyncMock()):
+            self.assertIsNone(await mod.set_and_confirm_offset(main, "VA2", 0))
+        self.assertEqual(main.async_readback_temperature_offset.await_count, 3)
         main.set_temperature_offset.assert_awaited_once_with("VA2", 0)
+
+
+    async def test_delayed_confirmation_only_one_write(self):
+        from unittest.mock import AsyncMock, patch
+        from types import SimpleNamespace
+        main = SimpleNamespace(set_temperature_offset=AsyncMock(),
+                               async_readback_temperature_offset=AsyncMock(side_effect=[-1, 0]))
+        with patch.object(mod.asyncio, "sleep", new=AsyncMock()):
+            self.assertEqual(await mod.set_and_confirm_offset(main, "SU1", 0), 0)
+        main.set_temperature_offset.assert_awaited_once_with("SU1", 0)
 
 
 if __name__ == "__main__":

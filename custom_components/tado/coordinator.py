@@ -454,11 +454,11 @@ class TadoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         except RequestException as err:
             raise UpdateFailed(f"Error setting Tado temperature offset: {err}") from err
 
-    async def async_readback_temperature_offset(self, device_id: str):
+    async def async_readback_temperature_offset(self, device_id: str, *, expected=None):
         """Read a single X device after an explicit offset write.
 
-        Fall back to the existing rooms list only if the direct device response
-        does not include the offset. No full poll or change to poll frequency.
+        Consult the room configuration if the direct endpoint is missing
+        or does not match the requested offset. No full poll or change to poll frequency.
         Do not mark a stale room snapshot fresh merely because this succeeds.
         """
         from .offset_helpers import reported_offset
@@ -467,14 +467,23 @@ class TadoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             raise HomeAssistantError("Unknown Tado X device for offset readback")
         try:
             device = await self._async_tado_call(self._tado.get_device_info, device_id)
-            if not isinstance(device, dict) or "temperatureOffset" not in device:
+            from .offset_helpers import finite_number
+            device = device if isinstance(device, dict) else {}
+            direct = finite_number(device.get("temperatureOffset"))
+            if direct is None or (expected is not None and abs(direct - expected) > 0.05):
                 rooms = await self._async_tado_call(self._tado.get_zones)
-                device = next((
+                member = next((
                     item for room in rooms for item in (room.get("devices") or [])
                     if isinstance(item, dict) and item.get("serialNumber") == device_id
                 ), {})
+                room_offset = finite_number(member.get("temperatureOffset"))
+                if room_offset is not None and (direct is None or
+                    (expected is not None and abs(room_offset - expected) <= 0.05)):
+                    device = member
         except RequestException as err:
             raise HomeAssistantError(f"Offset readback failed: {err}") from err
+        if finite_number(device.get("temperatureOffset")) is None:
+            return None  # preserve the last known value until the normal poll
         snapshot = {
             **self.data["device"][device_id],
             "temperatureOffset": device.get("temperatureOffset"),
