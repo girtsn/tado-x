@@ -1,0 +1,282 @@
+/* Device offsets for all X homes; local room analysis only when opted in. */
+const version=(new URL(import.meta.url).searchParams.get("v")||"dev").replace(/\./g,"-");
+const scoped=name=>name+"-v"+version;
+const num=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))?Number(v):null;
+const fmt=(v,unit="")=>v==null?"—":Number(v).toLocaleString(undefined,{maximumFractionDigits:1})+unit;
+const nameOf=s=>s?.attributes?.friendly_name||s?.entity_id||"";
+const time=v=>{const n=typeof v==="number"?v:Date.parse(v);return Number.isFinite(n)?(n<1e11?n*1000:n):null;};
+function element(tag,label,cls){
+  const node=document.createElement(tag);
+  if(label!=null)node.textContent=label;
+  if(cls)node.className=cls;
+  return node;
+}
+function button(label,fn){
+  const b=element("button",label);b.type="button";b.addEventListener("click",fn);return b;
+}
+function moreInfo(host,id){
+  host.dispatchEvent(new CustomEvent("hass-more-info",{bubbles:true,composed:true,detail:{entityId:id}}));
+}
+const CSS=`
+:host{display:block;color:var(--primary-text-color);font:inherit}
+ha-card{display:block;padding:16px;border-radius:12px;border:1px solid var(--divider-color,#ddd)}
+h2{font-size:19px;margin:0 0 10px;font-weight:600}
+h3{font-size:15px;margin:12px 0 6px}
+p{line-height:1.5;margin:7px 0}
+.note{font-size:12px;color:var(--secondary-text-color,#777)}
+details{border-top:1px solid var(--divider-color,#ddd);padding:10px 0}
+summary{cursor:pointer;font-weight:500;line-height:1.45}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 0}
+.actions{display:flex;gap:6px;flex-wrap:wrap}
+button,select{font:inherit;color:inherit;background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#aaa);border-radius:6px;padding:7px;max-width:100%}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}
+select{min-width:0;width:100%;margin:4px 0 8px}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+th,td{padding:8px 6px;border-bottom:1px solid var(--divider-color,#ddd);text-align:right}
+th:first-child,td:first-child{text-align:left}
+svg{display:block;width:100%;max-height:290px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}
+.legend span:before{content:"";display:inline-block;width:10px;height:10px;margin-right:4px;background:var(--series)}
+.error{color:var(--error-color,#c33)}
+`;
+const roleLabel={radiator:"Radiator thermostat",wireless_temperature_sensor:"Wireless temperature sensor",wired_thermostat:"Wired thermostat",unknown:"Unidentified device"};
+const methodLabel={inferred_wall_sensor:"Wall sensor (inferred)",inferred_single_radiator:"Single radiator (inferred)",inferred_radiator_average:"Radiator average (inferred)",unknown:"Unknown / ambiguous"};
+class Base extends HTMLElement{
+  constructor(){super();this.attachShadow({mode:"open"});this._cfg={};this._hass=null;this._open=new Set();}
+  setConfig(cfg){this._cfg=cfg||{};}
+  _inHome(s){return String(s.attributes?.tado_home_id)===String(this._cfg.home_id);}
+  _card(){const root=this.shadowRoot;root.replaceChildren();const style=element("style",CSS);root.append(style);
+    const card=element("ha-card");card.append(element("h2",this._cfg.title||"Room diagnostics"));root.append(card);return card;}
+  _details(key,title){const d=element("details");d.open=this._open.has(key);
+    d.addEventListener("toggle",()=>{if(d.open)this._open.add(key);else this._open.delete(key);});
+    d.append(element("summary",title));return d;}
+  _states(){return Object.values(this._hass?.states||{}).filter(s=>this._inHome(s));}
+  _rooms(){const rooms=new Map();
+    for(const s of this._states()){
+      const a=s.attributes||{};if(a.feature!=="tado_x_room_temperature_method")continue;
+      rooms.set(String(a.tado_room_id),{id:String(a.tado_room_id),name:a.room_name||nameOf(s),method:s.state,inventory:a,metrics:{}});
+    }
+    for(const s of this._states()){
+      const a=s.attributes||{},room=rooms.get(String(a.tado_room_id));if(!room)continue;
+      if(a.feature==="tado_x_household_optimisation"){
+        room.metrics[a.metric]=s;
+        room.mapping={primary:a.primary_reference||"",additional:a.additional_references||[],changed:a.mapping_changed_at};
+      }else if(a.tado_room_metric==="temperature"||a.tado_room_metric==="heating")room.metrics[a.tado_room_metric]=s;
+    }
+    return [...rooms.values()].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  }
+}
+class DeviceOffsets extends Base{
+  set hass(value){this._hass=value;const key=JSON.stringify(this._states().filter(s=>["tado_x_room_temperature_method","tado_x_device_temperature_offset","tado_x_device_offset_history"].includes(s.attributes?.feature)).map(s=>[s.entity_id,s.state,s.attributes]));
+    if(key!==this._key){this._key=key;this._render();}}
+  connectedCallback(){this._render();}
+  _render(){if(!this._hass)return;const card=this._card();
+    card.append(element("p","Device-specific calibration. Open the native HA number control to edit an individual device; the cloud readback must confirm the value.","note"));
+    const states=this._states(),rooms=this._rooms();
+    if(!rooms.length){card.append(element("p","No room measurement inventory is available yet.","note"));return;}
+    for(const room of rooms){
+      const d=this._details(room.id,room.name+" · "+(methodLabel[room.method]||"Unknown"));
+      const a=room.inventory;
+      d.append(element("p","Reported room temperature: "+fmt(num(a.reported_room_temperature_celsius)," °C"),"note"));
+      if(a.inferred_effective_offset_celsius!=null)
+        d.append(element("p","Inferred effective offset: "+fmt(a.inferred_effective_offset_celsius," °C")+
+          " · reported minus inferred offset: "+fmt(a.reported_minus_inferred_offset_celsius," °C")+
+          " (calculated hypothesis, not verified raw temperature).","note"));
+      for(const dev of a.devices||[]){
+        const row=element("div",null,"row"),label=element("div");
+        label.append(element("strong",roleLabel[dev.role]||"Device"));
+        label.append(element("div",[dev.model,dev.serial,(a.reference_serials||[]).includes(dev.serial)?"inferred reference":""].filter(Boolean).join(" · "),"note"));
+        if(dev.api_temperature_as_measured!=null)label.append(element("div","API temperatureAsMeasured: "+fmt(dev.api_temperature_as_measured," °C")+" (semantics not verified)","note"));
+        row.append(label);
+        const actions=element("div",null,"actions");
+        const offset=states.find(s=>s.attributes?.feature==="tado_x_device_temperature_offset"&&s.attributes.tado_device_serial===dev.serial);
+        const history=states.find(s=>s.attributes?.feature==="tado_x_device_offset_history"&&s.attributes.tado_device_serial===dev.serial);
+        if(offset&&num(offset.state)!=null)actions.append(button("Offset "+fmt(num(offset.state)," °C"),()=>moreInfo(this,offset.entity_id)));
+        else actions.append(element("span","Offset unavailable","note"));
+        if(history)actions.append(button("History",()=>moreInfo(this,history.entity_id)));
+        row.append(actions);d.append(row);
+      }
+      card.append(d);
+    }
+    card.append(element("p","Reference selection is inferred from known device types; no offset is applied again in HA. Legacy climate offset service remains unchanged.","note"));
+  }
+}
+function periodMean(rows,start,end,period){
+  let weight=0,sum=0,count=0;
+  for(const row of Array.isArray(rows)?rows:[]){
+    const v=num(row.mean),a=time(row.start);
+    let b=time(row.end);
+    if(a==null||v==null)continue;
+    if(b==null){const next=new Date(a);
+      if(period==="month")next.setUTCMonth(next.getUTCMonth()+1);
+      else next.setTime(a+(period==="day"?86400000:3600000));
+      b=next.getTime();}
+    const duration=Math.max(0,Math.min(b,end)-Math.max(a,start));
+    if(!duration)continue;
+    weight+=duration;sum+=v*duration;count++;
+  }
+  return {mean:weight?sum/weight:null,coveredHours:weight/3600000,count};
+}
+function totalGas(data,name){
+  const values=(data?.series||[]).map(row=>num(row[name])).filter(v=>v!=null);
+  return values.length?values.reduce((a,b)=>a+b,0):null;
+}
+function celsius(v,unit){
+  if(v==null)return null;
+  return unit==="°F"?(v-32)*5/9:unit==="K"?v-273.15:unit==="°C"?v:null;
+}
+class Optimisation extends Base{
+  constructor(){super();this._stats={};this._gas=null;this._capacity={};this._request=0;this._period="hour";this._busy=false;this._error="";this._mappingMessage="";this._range=null;this._key="";}
+  _enabled(){return this._states().some(s=>s.attributes?.feature==="household_vaillant_mypyllant_gas_allocation"&&s.state==="on");}
+  set dateRange(value){if(!value||(this._range?.start===value.start&&this._range?.end===value.end))return;this._range=value;if(this.isConnected)this._load();}
+  get dateRange(){return this._range;}
+  set hass(value){this._hass=value;if(!this.isConnected)return;
+    const rooms=this._rooms(),ids=rooms.flatMap(r=>Object.values(r.metrics).map(s=>s.entity_id)).sort().join(",");
+    if(ids!==this._ids){this._ids=ids;this._load();return;}
+    // Avoid replacing a selector while a user is configuring a room.
+    if(this.shadowRoot.activeElement)return;
+    const key=JSON.stringify(rooms.map(r=>[r.id,r.mapping,Object.values(r.metrics).map(s=>s.state)]));
+    if(key!==this._key){this._key=key;this._render();}
+  }
+  connectedCallback(){this._load();}
+  disconnectedCallback(){this._request++;}
+  async _call(service,data){
+    const response=await this._hass.callWS({type:"call_service",domain:"tado",service,
+      service_data:{...data,config_entry:this._cfg.config_entry},return_response:true});
+    return response?.response??response;
+  }
+  async _load(){
+    if(!this._hass||!this.isConnected||!this._range||!this._enabled()){this._render();return;}
+    const start=new Date(this._range.start),end=new Date(Math.min(Date.parse(this._range.end),Date.now()));
+    if(!Number.isFinite(+start)||!Number.isFinite(+end)||end<=start){this._stats={};this._gas=null;this._render();return;}
+    const ids=[...new Set(this._rooms().flatMap(r=>Object.values(r.metrics).map(s=>s.entity_id)))];
+    this._ids=ids.slice().sort().join(",");
+    const request=++this._request;this._busy=true;this._error="";this._render();
+    const days=(end-start)/86400000;
+    const period=days<=31?"hour":days<=92?"day":"month";
+    try{
+      const result=await Promise.allSettled([
+        ids.length?this._hass.callWS({type:"recorder/statistics_during_period",start_time:start.toISOString(),end_time:end.toISOString(),statistic_ids:ids,period,types:["mean"]}):Promise.resolve({}),
+        this._call("x_heating_allocation_history",{start_time:start.toISOString(),end_time:end.toISOString(),time_zone:this._hass.config?.time_zone||"UTC"}),
+        this._call("x_radiator_capacity_report",{}),
+      ]);
+      if(request!==this._request)return;
+      this._period=period;
+      this._stats=result[0].status==="fulfilled"?result[0].value||{}:{};
+      this._gas=result[1].status==="fulfilled"?result[1].value:null;
+      this._capacity=result[2].status==="fulfilled"?Object.fromEntries((result[2].value?.rooms||[]).map(r=>[String(r.room_id),num(r.capacity_kw)])):{};
+      const missing=["Recorder temperature/demand statistics","gas allocation","radiator capacity"].filter((_,i)=>result[i].status!=="fulfilled");
+      this._error=missing.length?"Unavailable: "+missing.join(", "):"";
+    }catch(e){if(request===this._request)this._error=String(e?.message||e);}
+    finally{if(request===this._request){this._busy=false;this._render();}}
+  }
+  _mean(room,key){
+    const state=room.metrics[key];
+    return periodMean(this._stats[state?.entity_id],Date.parse(this._range?.start),
+      Math.min(Date.parse(this._range?.end),Date.now()),this._period);
+  }
+  _cMean(room,key){
+    const mean=this._mean(room,key).mean;
+    return celsius(mean,room.metrics[key]?.attributes?.unit_of_measurement);
+  }
+  _options(){
+    return Object.values(this._hass.states).filter(s=>s.entity_id.startsWith("sensor.")&&
+      s.attributes?.device_class==="temperature"&&["°C","°F","K"].includes(s.attributes?.unit_of_measurement)&&
+      s.attributes?.tado_home_id==null).sort((a,b)=>nameOf(a).localeCompare(nameOf(b)));
+  }
+  _select(current,multiple=false){
+    const s=element("select");s.multiple=multiple;
+    if(multiple)s.size=4;
+    else {const option=element("option","Not configured");option.value="";s.append(option);}
+    const ids=new Set();
+    for(const item of this._options()){
+      const option=element("option",nameOf(item)+" ("+item.entity_id+")");option.value=item.entity_id;ids.add(item.entity_id);
+      option.selected=multiple?current.includes(item.entity_id):current===item.entity_id;s.append(option);
+    }
+    for(const id of (multiple?current:[current]).filter(Boolean))if(!ids.has(id)){
+      const option=element("option",id+" (not currently available)");option.value=id;option.selected=true;s.append(option);
+    }
+    return s;
+  }
+  async _save(room,primary,additional){
+    this._mappingMessage="";try{
+      await this._call("x_configure_temperature_reference",{room_id:Number(room.id),primary_sensor:primary,additional_sensors:additional});
+      this._mappingMessage="Saved locally. Comparison history begins with valid mapped samples; no Tado settings changed.";
+    }catch(e){this._mappingMessage="Could not save: "+(e?.message||e);}
+    this._render();
+  }
+  _chart(room){
+    const wrap=element("div");
+    const defs=[["temperature","Tado","#188eb8"],["reference_temperature","Independent","#36986a"],["target_temperature","Target","#ce7653"],["heating","Demand (%)","#987bc4"]];
+    const lines=defs.map(([metric,label,color])=>{
+      const id=room.metrics[metric]?.entity_id,unit=room.metrics[metric]?.attributes?.unit_of_measurement;
+      return {metric,label,color,points:(this._stats[id]||[]).map(r=>{
+        const v=num(r.mean);return {t:time(r.start),v:metric==="heating"?v:celsius(v,unit)};
+      }).filter(p=>p.t!=null&&p.v!=null).sort((a,b)=>a.t-b.t)};
+    }).filter(s=>s.points.length);
+    if(!lines.length){wrap.append(element("p","No retained Recorder data for this period.","note"));return wrap;}
+    const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 520 220");svg.setAttribute("role","img");svg.setAttribute("aria-label","Historical room temperatures and demand");
+    const draw=(tag,attrs,label)=>{const e=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,String(v)));if(label!=null)e.textContent=label;svg.append(e);};
+    const temps=lines.filter(s=>s.metric!=="heating").flatMap(s=>s.points.map(p=>p.v));
+    let low=temps.length?Math.floor(Math.min(...temps)-1):15,high=temps.length?Math.ceil(Math.max(...temps)+1):25;
+    if(high-low<4)high=low+4;
+    const start=Date.parse(this._range.start),end=Math.min(Date.parse(this._range.end),Date.now());
+    const x=t=>36+Math.max(0,Math.min(1,(t-start)/Math.max(1,end-start)))*446;
+    const y=(v,percent)=>185-(percent?v/100:(v-low)/(high-low))*158;
+    for(let i=0;i<=4;i++){const yy=185-i*39.5;draw("line",{x1:36,x2:482,y1:yy,y2:yy,stroke:"currentColor",opacity:.15});draw("text",{x:30,y:yy+3,"font-size":10,"text-anchor":"end",fill:"currentColor"},fmt(low+(high-low)*i/4,"°"));draw("text",{x:490,y:yy+3,"font-size":10,fill:"currentColor"},String(i*25)+"%");}
+    const gap=this._period==="hour"?1.6*3600000:this._period==="day"?1.6*86400000:40*86400000;
+    for(const line of lines){
+      let segment=[],last=null;
+      const flush=()=>{if(segment.length>1)draw("polyline",{points:segment.join(" "),fill:"none",stroke:line.color,"stroke-width":2});else if(segment.length===1){const [cx,cy]=segment[0].split(",");draw("circle",{cx,cy,r:2,fill:line.color});}segment=[];};
+      for(const p of line.points){if(last!=null&&p.t-last>gap)flush();segment.push(x(p.t)+","+y(p.v,line.metric==="heating"));last=p.t;}flush();
+    }
+    draw("text",{x:36,y:207,"font-size":11,fill:"currentColor"},new Date(start).toLocaleDateString());
+    draw("text",{x:482,y:207,"font-size":11,"text-anchor":"end",fill:"currentColor"},new Date(end).toLocaleDateString());
+    wrap.append(svg);const legend=element("div",null,"legend");
+    for(const line of lines){const item=element("span",line.label);item.style.setProperty("--series",line.color);legend.append(item);}wrap.append(legend);
+    return wrap;
+  }
+  _render(){
+    if(!this._hass)return;const card=this._card();
+    if(!this._enabled()){card.append(element("p","Enable optional household energy features to use optimisation.","note"));return;}
+    card.append(element("p","Historical means for the selected period. Demand is a Tado request, not measured water flow. Paired diagnostics start when a valid reference is configured; missing or stale observations are not treated as zero.","note"));
+    const actions=element("div",null,"actions");const refresh=button(this._busy?"Loading…":"Refresh statistics",()=>this._load());refresh.disabled=this._busy;actions.append(refresh);card.append(actions);
+    if(this._error)card.append(element("p",this._error,"error"));
+    if(this._mappingMessage)card.append(element("p",this._mappingMessage,"note"));
+    const rooms=this._rooms();
+    if(!rooms.length){card.append(element("p","Waiting for Tado room diagnostics.","note"));return;}
+    const tw=element("div",null,"table-wrap"),table=element("table"),head=element("tr");
+    for(const h of ["Room","Tado °C","Reference °C","Δ °C","Demand %","High %","Above target %","Gas kWh","kWh/kW"])head.append(element("th",h));
+    table.append(head);
+    for(const room of rooms){
+      const gas=rooms.filter(r=>r.name===room.name).length===1?totalGas(this._gas,room.name):null,cap=this._capacity[room.id];
+      const row=element("tr"),delta=this._mean(room,"temperature_discrepancy").mean;
+      const values=[room.name,fmt(this._cMean(room,"temperature")),fmt(this._cMean(room,"reference_temperature")),fmt(delta),fmt(this._mean(room,"heating").mean),fmt(this._mean(room,"high_demand").mean),fmt(this._mean(room,"heating_above_target").mean),fmt(gas),fmt(gas!=null&&cap>0?gas/cap:null)];
+      for(const v of values)row.append(element("td",v));table.append(row);
+    }
+    tw.append(table);card.append(tw);
+    card.append(element("p","High = demand ≥80%; above target = demand ≥10% and independent temperature > target +0.3°C. Percentages are means of valid 0/100 samples, not exact burner runtime. Gas per kW uses current rated radiator capacity; historic overrides may differ.","note"));
+    for(const room of rooms){
+      const mapping=room.mapping||{primary:"",additional:[]},d=this._details(room.id,room.name+" · "+(mapping.primary?"Reference configured":"No reference"));
+      const current=room.metrics.reference_temperature;
+      d.append(element("p","Current reference: "+fmt(celsius(num(current?.state),current?.attributes?.unit_of_measurement)," °C")+
+        " · Current Tado: "+fmt(celsius(num(room.metrics.temperature?.state),room.metrics.temperature?.attributes?.unit_of_measurement)," °C"),"note"));
+      const delta=this._mean(room,"temperature_discrepancy"),deficit=this._mean(room,"temperature_deficit");
+      d.append(element("p","Mean discrepancy: "+fmt(delta.mean," °C")+" · Mean deficit: "+fmt(deficit.mean," °C")+" · Comparison buckets: "+delta.count+" ("+this._period+")","note"));
+      if(delta.mean!=null&&delta.coveredHours>=24)d.append(element("p","Indicative offset adjustment: "+fmt(-delta.mean," °C")+" relative to the existing setting; verify sensor location and reference device before applying. Not an automatic recommendation.","note"));
+      if(mapping.changed)d.append(element("p","Mapping last changed: "+new Date(mapping.changed).toLocaleString()+". A range crossing this date may include older reference mappings.","note"));
+      d.append(this._chart(room));
+      const label=element("label","Primary independent temperature sensor");const primary=this._select(mapping.primary);label.append(primary);d.append(label);
+      const addLabel=element("label","Additional sensors (display only; not averaged)");const additional=this._select(mapping.additional,true);addLabel.append(additional);d.append(addLabel);
+      if(mapping.additional.length){for(const id of mapping.additional){const state=this._hass.states[id];d.append(element("p",(nameOf(state)||id)+": "+fmt(celsius(num(state?.state),state?.attributes?.unit_of_measurement)," °C"),"note"));}}
+      const save=button("Save reference mapping",async()=>{save.disabled=true;await this._save(room,primary.value,[...additional.selectedOptions].map(o=>o.value));save.disabled=false;});
+      d.append(save);card.append(d);
+    }
+    card.append(element("p","A reference becomes unavailable after 90 minutes without a report. Comparison statistics and offset histories are not backfilled. Review actual sensor placement before making heating adjustments.","note"));
+  }
+}
+for(const [tag,klass] of [["tado-x-device-offset-card",DeviceOffsets],["tado-x-optimisation-card",Optimisation]]){
+  if(!customElements.get(tag))customElements.define(tag,klass);
+  if(!customElements.get(scoped(tag)))customElements.define(scoped(tag),class extends klass{});
+}

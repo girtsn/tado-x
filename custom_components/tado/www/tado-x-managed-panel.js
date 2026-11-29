@@ -43,7 +43,7 @@ class TadoXManagedHeatingPanel extends HTMLElement {
       this._render();
     }else{
       const enabled=this._energyEnabled();
-      if(enabled!==this._lastEnergy && this._tab==="overview"){
+      if(enabled!==this._lastEnergy){
         this._render();
       }else{
         for(const card of this._cards)card.hass=value;
@@ -60,7 +60,7 @@ class TadoXManagedHeatingPanel extends HTMLElement {
   set narrow(value){this._narrow=Boolean(value);}
   set route(value){
     const requested=(value?.path||"").split("/").filter(Boolean)[0];
-    const tab=requested==="schedules"?"schedules":"overview";
+    const tab=["schedules","consumption","optimisation"].includes(requested)?requested:"overview";
     if(tab!==this._tab){
       this._tab=tab;
       if(this._hass)this._render();
@@ -85,6 +85,7 @@ class TadoXManagedHeatingPanel extends HTMLElement {
         import("./x-presence-history-card.js?v="+version+retry),
         import("./x-schedule-card.js?v="+version+retry),
         import("./x-heating-energy-card.js?v="+version+retry),
+        import("./x-room-diagnostics-card.js?v="+version+retry),
       ]);
       xhPresetRange=picker.xhPresetRange;
       if(typeof xhPresetRange!=="function")
@@ -141,9 +142,9 @@ class TadoXManagedHeatingPanel extends HTMLElement {
     const el=document.createElement(xhTag(type));
     el.setConfig({title,config_entry:this._panel?.config?.config_entry,
       home_id:this._panel?.config?.home_id,
-      shared_date_range:this._tab==="overview",
+      shared_date_range:this._tab!=="schedules",
       shared_connection_status:true});
-    if(this._tab==="overview")el.dateRange=this._dateRange;
+    if(this._tab!=="schedules" && "dateRange" in el)el.dateRange=this._dateRange;
     el.hass=this._hass;
     this._cards.push(el);
     return el;
@@ -152,7 +153,7 @@ class TadoXManagedHeatingPanel extends HTMLElement {
     if(tab===this._tab)return;
     this._tab=tab;
     window.history.pushState(null,"",tab==="overview"
-      ?"/tado-x-heating":"/tado-x-heating/schedules");
+      ?"/tado-x-heating":"/tado-x-heating/"+tab);
     this._render();
   }
   _mobileMenuButton(){
@@ -176,6 +177,7 @@ class TadoXManagedHeatingPanel extends HTMLElement {
     if(!this._assetsReady){this._renderAssetStatus();return;}
     const enabled=this._energyEnabled();
     this._lastEnergy=enabled;
+    if(!enabled && ["consumption","optimisation"].includes(this._tab))this._tab="overview";
     this._initialized=true;
     this._cards=[];
     this._connectionStatus=null;
@@ -192,7 +194,7 @@ class TadoXManagedHeatingPanel extends HTMLElement {
       ".header{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 15px}",
       ".title{font-size:24px;font-weight:600;margin:0}",
       ".subtitle{font-size:13px;color:var(--secondary-text-color,#777);margin:5px 0 0}",
-      ".tabs{display:flex;gap:7px;border-bottom:1px solid var(--divider-color,#ddd);padding-bottom:10px}",
+      ".tabs{display:flex;flex-wrap:wrap;gap:7px;border-bottom:1px solid var(--divider-color,#ddd);padding-bottom:10px}",
       ".tab{background:transparent;color:var(--primary-text-color);padding:10px 15px;border-radius:9px;border:1px solid var(--divider-color,#ccc);cursor:pointer;font:inherit}",
       ".tab.selected{background:var(--primary-color,#1976d2);color:white;border-color:var(--primary-color,#1976d2)}",
       ".layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(270px,1fr);gap:15px;margin-top:16px;align-items:start}",
@@ -216,7 +218,10 @@ class TadoXManagedHeatingPanel extends HTMLElement {
     header.append(headingGroup);
     shell.append(header);
     const tabs=this._element("nav",null,"tabs");
-    for(const [name,key] of [["Overview","overview"],["Schedules","schedules"]]){
+    const links=[["Overview","overview"]];
+    if(enabled)links.push(["Consumption","consumption"],["Optimisation","optimisation"]);
+    links.push(["Schedules","schedules"]);
+    for(const [name,key] of links){
       const button=this._element("button",name,"tab"+(this._tab===key?" selected":""));
       button.type="button";
       button.setAttribute("aria-current",this._tab===key?"page":"false");
@@ -229,7 +234,7 @@ class TadoXManagedHeatingPanel extends HTMLElement {
     this._connectionStatus.hass=this._hass;
     shell.append(this._connectionStatus);
 
-    if(this._tab==="overview"){
+    if(this._tab!=="schedules"){
       const picker=this._element(xhTag("tado-x-date-range-picker"));
       picker.range=this._dateRange;
       picker.hass=this._hass;
@@ -241,16 +246,16 @@ class TadoXManagedHeatingPanel extends HTMLElement {
         }
       });
       shell.append(picker);
+    }
+    if(this._tab==="overview"){
       const layout=this._element("main",null,"layout");
       const main=this._element("div",null,"stack");
       main.append(this._card("tado-x-presence-history-card",
         "Home/Away control and presence history"));
       main.append(this._card("tado-x-settings-history-card",
         "Heating flow, hot water and outside temperature"));
-      if(enabled){
-        main.append(this._card("tado-x-heating-energy-card",
-          "Estimated Vaillant heating-gas allocation by room"));
-      }
+      main.append(this._card("tado-x-device-offset-card",
+        "Temperature measurement and device offsets"));
       layout.append(main);
       const aside=this._element("aside",null,"stack");
       const info=this._element("div",null,"text-card");
@@ -274,6 +279,12 @@ class TadoXManagedHeatingPanel extends HTMLElement {
         aside.append(note);
       }
       layout.append(aside);
+      shell.append(layout);
+    }else if(enabled && ["consumption","optimisation"].includes(this._tab)){
+      const layout=this._element("main",null,"layout single");
+      layout.append(this._tab==="consumption"
+        ?this._card("tado-x-heating-energy-card","Estimated Vaillant heating-gas allocation by room")
+        :this._card("tado-x-optimisation-card","Heating optimisation by room"));
       shell.append(layout);
     }else{
       const layout=this._element("main",null,"layout single");
