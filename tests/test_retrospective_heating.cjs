@@ -4,7 +4,7 @@ const source=fs.readFileSync("custom_components/tado/www/tado-x-room-diagnostics
 const ctx=vm.createContext({Date,Math,Number,Map,Set,Intl});
 vm.runInContext(source.slice(source.indexOf("const num="),source.indexOf("function element"))+
  source.slice(source.indexOf("function periodMean("),source.indexOf("class Optimisation extends Base"))+
- "\nthis.compare=historicalComparison;this.targets=historicalTargets;this.build=buildHeatingAnalysis;this.csvCell=analysisCsvCell;this.clock=analysisClock;this.homeSources=analysisHomeSources;",ctx);
+ "\nthis.compare=historicalComparison;this.targets=historicalTargets;this.build=buildHeatingAnalysis;this.events=analysisEvents;this.eventCoverage=analysisEventCoverage;this.diagnostics=analysisDiagnostics;this.sources=analysisDiagnosticSources;this.quality=analysisQualitySnapshot;this.clock=analysisClock;this.homeSources=analysisHomeSources;",ctx);
 const start=Date.parse("2026-11-20T00:00:00Z"),end=start+3600000;
 const row=v=>[{start,end,mean:v}];
 const room={id:"1",mapping:{mode:"automatic",sources:["sensor.a","sensor.b"]},metrics:{temperature:{entity_id:"sensor.t",attributes:{unit_of_measurement:"°C"}},heating:{entity_id:"sensor.d"},target_temperature:{entity_id:"sensor.target",attributes:{unit_of_measurement:"°C"}}}};
@@ -43,7 +43,36 @@ a=ctx.build(input);assert.equal(a.energy.gas_kwh_per_hdd,null);
 assert.equal(a.household.outdoor.coverage.hours,4);
 input.stats["sensor.out"]=rows5;input.gas.source_hours=4;
 assert.equal(ctx.build(input).energy.gas_kwh_per_hdd,null);
-assert.equal(ctx.csvCell("=1+1"),'"\'=1+1"');
-assert.equal(ctx.csvCell(-3),"-3");
 assert.equal(ctx.clock(fullStart,"Europe/Brussels").hour,6);
-console.log("Heating analysis coverage, HDD, local profile and CSV tests passed");
+console.log("Heating analysis coverage, HDD, local profile tests passed");
+
+const srcStates={
+ "sensor.offset":{entity_id:"sensor.offset",state:"0",attributes:{feature:"tado_x_device_offset_history",tado_home_id:"1",tado_room_id:"2",tado_device_serial:"a",unit_of_measurement:"°C"}},
+ "number.offset":{entity_id:"number.offset",state:"0",attributes:{feature:"tado_x_device_temperature_offset",tado_home_id:"1",tado_device_serial:"a"}},
+ "sensor.other":{entity_id:"sensor.other",state:"9",attributes:{feature:"tado_x_device_offset_history",tado_home_id:"2",tado_device_serial:"b"}},
+ "sensor.effective":{entity_id:"sensor.effective",state:"Home",attributes:{presence_scope:"effective",tado_home_id:"1"}},
+ "sensor.home_presence":{entity_id:"sensor.home_presence",state:"home"},
+ "sensor.vaillant_historical_energy_quality":{entity_id:"sensor.vaillant_historical_energy_quality",state:"mismatch",attributes:{daily_statuses:{"2026-11-30":{Gas:"verified"},"2026-12-01":{Gas:"mismatch"},"2026-12-02":{Gas:"verified"}}}}
+};
+const discovered=ctx.sources({states:srcStates},{home_id:"1"});
+assert.equal(discovered.offsets.length,1);
+assert.equal(discovered.presence.effective,"sensor.effective");
+assert.equal(discovered.quality,"sensor.vaillant_historical_energy_quality");
+const events=ctx.events([{lu:(fullStart+hour)/1000,s:"Home"},{lu:(fullStart+2*hour)/1000,s:"Away"},{lu:(fullStart+3*hour)/1000,s:"unavailable"}],fullStart,fullEnd);
+assert.equal(events.length,3);
+const cov=ctx.eventCoverage(events,fullStart,fullEnd);
+assert.equal(cov.known_hours,2);assert.equal(cov.expected_hours,5);assert.equal(cov.hours_by_state.unavailable,2);
+assert.equal(ctx.events([],fullStart,fullEnd).length,0);
+const previous=ctx.events([{lu:(fullStart-hour)/1000,s:"Home"}],fullStart,fullEnd);
+assert.equal(previous[0].at,new Date(fullStart).toISOString());
+assert.equal(ctx.eventCoverage(previous,fullStart,fullEnd).known_hours,5);
+const diag=ctx.diagnostics(discovered,srcStates,{"sensor.offset":rows5.map(r=>({...r,mean:-1}))},{"sensor.offset":[{lu:fullStart/1000,s:"-1"}]},fullStart,fullEnd,"Europe/Brussels","hour",true);
+assert.equal(diag.device_offsets[0].current_offset,0);
+assert.equal(diag.device_offsets[0].historical_mean.mean,-1);
+assert.equal(diag.device_offsets[0].events[0].state,"-1");
+assert.equal(diag.vaillant_quality.latest_snapshot.days_with_reported_quality,1);
+assert.equal(diag.vaillant_quality.latest_snapshot.daily_statuses_in_selection["2026-12-01"].Gas,"mismatch");
+assert.equal(diag.presence.effective.coverage.known_hours,0);
+assert.ok(!source.includes("Download analysis CSV"));
+assert.ok(!source.includes("function analysisCsv("));
+console.log("Heating diagnostics export tests passed");

@@ -276,31 +276,71 @@ function buildHeatingAnalysis({start,end,zone,period,rooms,stats,paired,gas,capa
     weighted_demand:{mean:analysisMean([...demand.values()]),coverage:hourly?analysisCoverage(demand,expected):null,profile:hourly?analysisProfile(demand,clock):null,morning:analysisWindow(demand,clock,7,11),afternoon:analysisWindow(demand,clock,13,17),evening:analysisWindow(demand,clock,18,22)},
     energy:{heating_gas_kwh:gasTotal,source_hours:gas?.source_hours??null,missing_source_hours:gas?.missing_source_hours??null,source_mode:gas?.data_mode??null,hdd_base_c:18,heating_degree_days:hdd,outdoor_hours:outdoor.size,gas_kwh_per_hdd:gasComparable&&hdd>0&&gasTotal!=null?gasTotal/hdd:null,comparable:gasComparable,note:"Hourly outdoor means, base 18°C. Ratio only for complete matching whole-hour source ranges; Vaillant hourly data can still be provisional or mismatched."}};
 }
-function analysisCsvCell(v){
-  if(v==null)return "";
-  if(typeof v==="number")return Number.isFinite(v)?String(v):"";
-  let s=String(v);if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;
-  return '"'+s.replaceAll('"','""')+'"';
+// Read only explicitly recognised diagnostic entities. No live cloud requests.
+function analysisDiagnosticSources(hass,cfg){
+  const states=Object.values(hass.states||{}),inHome=s=>cfg.home_id!=null&&String(s.attributes?.tado_home_id)===String(cfg.home_id);
+  const own=states.filter(inHome),unique=a=>a.length===1?a[0].entity_id:null;
+  const presence={
+    selected:unique(own.filter(s=>s.attributes?.presence_scope==="selected"&&s.entity_id.startsWith("select."))),
+    effective:unique(own.filter(s=>s.attributes?.presence_scope==="effective"&&s.entity_id.startsWith("sensor."))),
+    household:hass.states?.["sensor.home_presence"]?"sensor.home_presence":null
+  };
+  const quality=states.filter(s=>s.entity_id.startsWith("sensor.")&&((s.attributes?.friendly_name||"").toLowerCase().endsWith("vaillant historical energy quality")||s.entity_id.endsWith("_historical_energy_quality"))&&(!hass.entities?.[s.entity_id]?.platform||hass.entities[s.entity_id].platform==="mypyllant"));
+  const offsets=own.filter(s=>s.attributes?.feature==="tado_x_device_offset_history").map(s=>{
+    const a=s.attributes,controls=own.filter(v=>v.attributes?.feature==="tado_x_device_temperature_offset"&&v.attributes?.tado_device_serial===a.tado_device_serial);
+    return {room_id:String(a.tado_room_id),device_serial:a.tado_device_serial,history_entity_id:s.entity_id,control_entity_id:unique(controls),unit:s.attributes?.unit_of_measurement||null};
+  }).sort((a,b)=>a.history_entity_id.localeCompare(b.history_entity_id));
+  return {presence,offsets,quality:unique(quality),quality_candidates:quality.map(s=>s.entity_id)};
 }
-function analysisCsv(snapshots){
-  const rows=[["period","range_start","range_end_exclusive","resolution","scope","room","metric","entity_id","unit","bucket_start","bucket_end","value","quality"]];
-  for(const snap of snapshots.filter(Boolean)){
-    const a=snap.summary,add=(scope,room,metric,id,unit,from,to,value,quality)=>rows.push([snap.label,a.start,a.end_exclusive,a.resolution,scope,room,metric,id,unit,from,to,value,quality]);
-    const series=(scope,room,metric,id,unit,data,quality)=>{
-      for(const row of data||[]){const t=time(row.start),b=time(row.end);if(t==null||num(row.mean)==null)continue;add(scope,room,metric,id,unit,new Date(t).toISOString(),b==null?null:new Date(b).toISOString(),num(row.mean),quality);}
-    };
-    for(const [key,id] of Object.entries(snap.homeSources))series("household","",key,id,snap.units[id],snap.stats[id],"Recorder mean");
-    for(const room of snap.rooms){
-      for(const [key,metric] of Object.entries(room.metrics))series("room",room.name,key,metric.entity_id,snap.units[metric.entity_id],snap.stats[metric.entity_id],"Recorder mean");
-      for(const id of room.mapping?.sources||[])series("reference_source",room.name,"ambient_temperature",id,snap.units[id],snap.stats[id],"Recorder mean; current mapping");
-      for(const [key,data] of Object.entries(snap.paired[room.id]||{}))series("reconstructed",room.name,key,"",key==="heating_above_target"?"%":"°C",data,"aligned means; current mapping");
-    }
-    for(const row of snap.gas?.hourly_reconciliation||[])add("gas","","heating_gas","","kWh",row.start_local,null,row.vaillant_kwh,"Vaillant source; may be provisional");
-    for(const row of snap.gas?.series||[])for(const [name,value] of Object.entries(row))if(name!=="period")add("gas_allocation",name,"estimated_heating_gas","","kWh",row.period,null,value,"estimated allocation, not measured heat");
-    for(const [key,v] of Object.entries(a.energy))if(typeof v==="number")add("summary","",key,"","",null,null,v,a.energy.comparable?"complete matched hours":"check coverage");
-    for(const room of a.rooms)for(const [key,v] of Object.entries(room.metrics))add("summary",room.room,key,"","",null,null,v.mean,v.coverage?String(v.coverage.hours)+"/"+v.coverage.expected_hours+" hours":"Recorder aggregates");
+function analysisEvents(rows,start,end){
+  // Recorder minimal responses use s/lu; full responses use state/last_updated.
+  // Never synthesize a current value at the start of an older selection.
+  const sorted=(Array.isArray(rows)?rows:[]).map(r=>({at:time(r.lu??r.last_updated??r.lc??r.last_changed),state:r.s??r.state})).filter(r=>r.at!=null&&r.at<end&&r.state!=null).sort((a,b)=>a.at-b.at);
+  const result=[];
+  for(const r of sorted){
+    if(r.at<start){if(result.length)result.pop();result.push({at:start,state:r.state});continue;}
+    if(result.length&&result[result.length-1].at===r.at){result[result.length-1]=r;continue;}
+    if(result.at(-1)?.state!==r.state)result.push(r);
   }
-  return rows.map(row=>row.map(analysisCsvCell).join(",")).join("\r\n");
+  return result.map(r=>({at:new Date(r.at).toISOString(),state:r.state}));
+}
+function analysisEventCoverage(events,start,end){
+  const totals={};let known=0;
+  for(let i=0;i<events.length;i++){
+    const a=Date.parse(events[i].at),b=i+1<events.length?Date.parse(events[i+1].at):end;
+    const duration=Math.max(0,Math.min(end,b)-Math.max(start,a))/HOUR;
+    const state=String(events[i].state).toLowerCase();
+    totals[state]=(totals[state]||0)+duration;
+    if(!["unknown","unavailable"].includes(state))known+=duration;
+  }
+  return {hours_by_state:totals,known_hours:known,expected_hours:(end-start)/HOUR};
+}
+function analysisQualitySnapshot(state,start,end,zone){
+  if(!state)return null;
+  const a=state.attributes||{},out={state:state.state,observed_at:state.last_updated||null};
+  for(const key of ["checked_at","start_date","end_date","verified_days","mismatch_days","incomplete_days","missing_hour_rows","largest_difference_kwh","last_verified_day","reason"])if(a[key]!=null)out[key]=a[key];
+  const first=analysisClock(start,zone).day,last=analysisClock(end-1,zone).day;
+  const daily=a.daily_statuses||{};
+  out.daily_statuses_in_selection=Object.fromEntries(Object.entries(daily).filter(([day])=>day>=first&&day<=last));
+  out.days_with_reported_quality=Object.keys(out.daily_statuses_in_selection).length;
+  out.note="Latest available reconciliation snapshot at export, not a fresh check of the selected period. Only explicitly reported dates are included; absent dates are unverified.";
+  return out;
+}
+function analysisDiagnostics(sources,states,stats,history,start,end,zone,period,historyAvailable){
+  const eventsFor=id=>id?analysisEvents(history[id],start,end):[];
+  const presence=Object.fromEntries(Object.entries(sources.presence).map(([key,id])=>{
+    const events=eventsFor(id);
+    return [key,{entity_id:id,events,coverage:analysisEventCoverage(events,start,end)}];
+  }));
+  const offsets=sources.offsets.map(d=>{
+    const events=eventsFor(d.history_entity_id);
+    const rows=stats[d.history_entity_id]||[];
+    return {...d,current_offset:num(states[d.control_entity_id]?.state??states[d.history_entity_id]?.state),current_offset_observed_at:states[d.control_entity_id]?.last_updated??states[d.history_entity_id]?.last_updated??null,
+      historical_mean:periodMean(rows,start,end,period),events,coverage:analysisEventCoverage(events,start,end)};
+  });
+  return {state_history_requested:period==="hour",state_history_available:historyAvailable,presence,device_offsets:offsets,
+    vaillant_quality:{entity_id:sources.quality,candidates:sources.quality_candidates,latest_snapshot:analysisQualitySnapshot(states[sources.quality],start,end,zone),events:eventsFor(sources.quality)},
+    note:"Offsets are temperature differences in their reported unit; no absolute-temperature conversion. Current values are separate from retained historical states; missing history is not reconstructed. Raw state history is requested only for ranges up to 31 days; offset Recorder statistics may extend further."};
 }
 function downloadHeatingAnalysis(filename,content,type){
   const url=URL.createObjectURL(new Blob([content],{type})),a=document.createElement("a");
@@ -329,13 +369,16 @@ class Optimisation extends Base{
   }
   _sourceKey(rooms){return JSON.stringify(rooms.map(r=>[r.id,Object.values(r.metrics).map(s=>s.entity_id).sort(),r.mapping?.mode,r.mapping?.primary,r.mapping?.sources,r.mapping?.climateId]));}
   async _readAnalysis(rooms,start,end,period,homeSources,label){
-    const ids=[...new Set([...rooms.flatMap(r=>[...Object.values(r.metrics).map(s=>s.entity_id),...(r.mapping?.sources||[])]),...Object.values(homeSources)])];
+    const sources=analysisDiagnosticSources(this._hass,this._cfg);
+    const ids=[...new Set([...rooms.flatMap(r=>[...Object.values(r.metrics).map(s=>s.entity_id),...(r.mapping?.sources||[])]),...Object.values(homeSources),...sources.offsets.map(d=>d.history_entity_id)])];
+    const diagnosticIds=[...new Set([...Object.values(sources.presence),...sources.offsets.map(d=>d.history_entity_id),sources.quality].filter(Boolean))];
     const zone=xhZone(this._hass),states=this._hass.states;
     const result=await Promise.allSettled([
       ids.length?this._hass.callWS({type:"recorder/statistics_during_period",start_time:start.toISOString(),end_time:end.toISOString(),statistic_ids:ids,period,types:["mean"]}):Promise.resolve({}),
       this._call("x_heating_allocation_history",{start_time:start.toISOString(),end_time:end.toISOString(),time_zone:zone}),
       this._call("x_radiator_capacity_report",{}),
-      period==="hour"&&rooms.some(r=>r.mapping?.climateId)?this._hass.callWS({type:"history/history_during_period",start_time:start.toISOString(),end_time:end.toISOString(),entity_ids:[...new Set(rooms.map(r=>r.mapping?.climateId).filter(Boolean))],include_start_time_state:true,significant_changes_only:false,minimal_response:false,no_attributes:false}):Promise.resolve({})
+      period==="hour"&&rooms.some(r=>r.mapping?.climateId)?this._hass.callWS({type:"history/history_during_period",start_time:start.toISOString(),end_time:end.toISOString(),entity_ids:[...new Set(rooms.map(r=>r.mapping?.climateId).filter(Boolean))],include_start_time_state:true,significant_changes_only:false,minimal_response:false,no_attributes:false}):Promise.resolve({}),
+      period==="hour"&&diagnosticIds.length?this._hass.callWS({type:"history/history_during_period",start_time:start.toISOString(),end_time:end.toISOString(),entity_ids:diagnosticIds,include_start_time_state:true,significant_changes_only:false,minimal_response:true,no_attributes:true}):Promise.resolve({})
     ]);
     const stats=result[0].status==="fulfilled"?result[0].value||{}:{},targetHistory=result[3].status==="fulfilled"?result[3].value||{}:{},paired={};
     for(const room of rooms){const id=room.mapping?.climateId,unit=states[id]?.attributes?.temperature_unit||this._hass.config?.unit_system?.temperature;
@@ -344,11 +387,12 @@ class Optimisation extends Base{
     }
     const gas=result[1].status==="fulfilled"?result[1].value:null;
     const capacity=result[2].status==="fulfilled"?Object.fromEntries((result[2].value?.rooms||[]).map(r=>[String(r.room_id),num(r.capacity_kw)])):{};
-    const errors=["Recorder temperature/demand statistics","gas allocation","radiator capacity","older climate target history"].filter((_,i)=>result[i].status!=="fulfilled");
+    const errors=["Recorder temperature/demand statistics","gas allocation","radiator capacity","older climate target history","offset/presence/quality state history"].filter((_,i)=>result[i].status!=="fulfilled");
     const summary=buildHeatingAnalysis({start:+start,end:+end,zone,period,rooms,stats,paired,gas,capacity,homeSources,states,errors});
     const exportRooms=rooms.map(r=>({id:r.id,name:r.name,mapping:{mode:r.mapping?.mode,primary:r.mapping?.primary,sources:r.mapping?.sources||[]},metrics:Object.fromEntries(Object.entries(r.metrics).map(([k,s])=>[k,{entity_id:s.entity_id}]))}));
     const units=Object.fromEntries(ids.map(id=>[id,states[id]?.attributes?.unit_of_measurement||null]));
-    return {label,summary,stats,paired,gas,capacity,homeSources,rooms:exportRooms,units};
+    const diagnostics=analysisDiagnostics(sources,states,stats,result[4].status==="fulfilled"?result[4].value||{}:{},+start,+end,zone,period,period==="hour"&&diagnosticIds.length>0&&result[4].status==="fulfilled");
+    return {label,summary,stats,paired,gas,capacity,homeSources,rooms:exportRooms,units,diagnostics};
   }
   async _load(){
     if(!this._hass||!this.isConnected||!this._range||!this._enabled()){this._render();return;}
@@ -373,12 +417,11 @@ class Optimisation extends Base{
     }catch(e){if(request===this._request)this._error=String(e?.message||e);}
     finally{if(request===this._request){this._busy=false;this._render();}}
   }
-  _download(format){
+  _download(){
     if(this._busy||!this._selected)return;
     const snapshots=[this._selected,this._previous].filter(Boolean);
     const stem="tado-heating-analysis-"+this._selected.summary.start.slice(0,10);
-    if(format==="json")downloadHeatingAnalysis(stem+".json",JSON.stringify({schema_version:1,generated_at:new Date().toISOString(),notes:["Local Recorder data; no upload","References reconstructed using current sensor mapping","Flow settings are not measured boiler flow","Gas allocation is modelled; check source completeness and quality","Previous period has equal elapsed duration"],periods:snapshots},null,2),"application/json");
-    else downloadHeatingAnalysis(stem+".csv","\uFEFF"+analysisCsv(snapshots),"text/csv;charset=utf-8");
+    downloadHeatingAnalysis(stem+".json",JSON.stringify({schema_version:2,generated_at:new Date().toISOString(),notes:["Local Recorder data; no upload","References reconstructed using current sensor mapping","Flow settings are not measured boiler flow","Gas allocation is modelled; check source completeness and quality","Previous period has equal elapsed duration","Current offsets and quality snapshots are not historical measurements; inspect retained events and coverage"],periods:snapshots},null,2),"application/json");
   }
   _analysisTable(card){
     if(!this._selected||this._busy)return;
@@ -402,6 +445,11 @@ class Optimisation extends Base{
     add("Gas source hours",a.energy.source_hours,b?.energy.source_hours);
     const wrap=element("div",null,"table-wrap");wrap.append(table);d.append(wrap);
     d.append(element("p",a.energy.note+" Missing values are blank; low coverage can bias averages. Demand is capacity-weighted, not burner runtime. Flow settings are not measured outlet temperatures.","note"));
+    const quality=this._selected.diagnostics?.vaillant_quality?.latest_snapshot;
+    if(quality)d.append(element("p","Vaillant latest quality check: "+quality.state+" · checked "+(quality.start_date||"—")+" to "+(quality.end_date||"—")+" · "+quality.days_with_reported_quality+" day(s) reported in selected period. This is separate from gas-hour coverage.","note"));
+    else d.append(element("p","Vaillant historical quality sensor not uniquely available; gas coverage alone does not establish accuracy.","note"));
+    const presence=this._selected.diagnostics?.presence?.effective?.coverage;
+    if(presence)d.append(element("p","Effective Tado presence: "+fmt(presence.hours_by_state.home," h home")+" / "+fmt(presence.hours_by_state.away," h away")+" · known "+fmt(presence.known_hours," h")+" of "+fmt(presence.expected_hours," h"),"note"));
     if(b?.errors?.length)d.append(element("p","Previous period unavailable sources: "+b.errors.join(", "),"error"));
     card.append(d);
     const p=this._details("house-profile","Average 24-hour profile · outdoor temperature and house demand");
@@ -421,6 +469,9 @@ class Optimisation extends Base{
     const a=this._selected?.summary.rooms.find(r=>r.room_id===room.id),b=this._previous?.summary.rooms.find(r=>r.room_id===room.id);
     if(!a||this._busy||this._selected.summary.resolution!=="hour")return;
     const m=a.metrics.reference_temperature,n=b?.metrics.reference_temperature,h=a.metrics.heating,j=b?.metrics.heating;
+    for(const device of this._selected.diagnostics?.device_offsets?.filter(d=>d.room_id===room.id)||[]){
+      container.append(element("p","Device "+device.device_serial+" · current offset "+fmt(device.current_offset," °C")+" · period mean "+fmt(device.historical_mean.mean," °C")+" · "+fmt(device.historical_mean.coveredHours," h recorded")+" · "+device.events.length+" retained state entries","note"));
+    }
     container.append(element("p","Independent morning / afternoon / evening: "+[m.morning,m.afternoon,m.evening].map(v=>fmt(v," °C")).join(" / ")+" · afternoon change "+fmt(a.afternoon_change_c," °C")+" (previous "+fmt(b?.afternoon_change_c," °C")+")","note"));
     container.append(element("p","Morning recovery (06:00 → 10:00 hourly means): "+fmt(a.morning_recovery?.mean_c," °C")+" over "+(a.morning_recovery?.paired_days||0)+" paired days; previous "+fmt(b?.morning_recovery?.mean_c," °C")+". Reference coverage "+fmt(m.coverage?.percent,"%")+" · demand coverage "+fmt(h.coverage?.percent,"%"),"note"));
     const d=this._details("profile-"+room.id,"Average 24-hour room profile");
@@ -500,7 +551,7 @@ class Optimisation extends Base{
     if(!this._hass)return;const card=this._card();
     if(!this._enabled()){card.append(element("p","Enable optional household energy features to use optimisation.","note"));return;}
     card.append(element("p","Historical comparisons use aligned Recorder buckets and the current sensor selection, including data recorded before TadoX optimisation was installed. They are estimates from bucket means, not exact paired samples. Current readings are shown separately.","note"));
-    const actions=element("div",null,"actions");const refresh=button(this._busy?"Loading…":"Refresh statistics",()=>this._load());refresh.disabled=this._busy;actions.append(refresh);for(const format of ["CSV","JSON"]){const download=button("Download analysis "+format,()=>this._download(format.toLowerCase()));download.disabled=this._busy||!this._selected;actions.append(download);}card.append(actions);
+    const actions=element("div",null,"actions");const refresh=button(this._busy?"Loading…":"Refresh statistics",()=>this._load());refresh.disabled=this._busy;actions.append(refresh);const download=button("Download heating analysis (JSON)",()=>this._download());download.disabled=this._busy||!this._selected;actions.append(download);card.append(actions);
     if(this._error)card.append(element("p",this._error,"error"));
     if(this._mappingMessage)card.append(element("p",this._mappingMessage,"note"));
     this._analysisTable(card);
