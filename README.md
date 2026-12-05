@@ -1,5 +1,9 @@
 # tado X integration — Home Assistant fork
 
+## v2026.12.1 — heating analysis, comparisons and downloads
+
+Heating → Optimisation adds local CSV/JSON downloads, equal-duration previous-period comparisons for up to 31 days, hourly profiles, morning recovery, coverage and HDD18-normalised gas use when matching source coverage is complete. See [release notes](RELEASE_NOTES_2026.12.1.md). No cloud traffic or control changes.
+
 ## v2026.11.37 — measurement semantics compatibility
 
 All optimisation sensors and setting-history values are tagged as diagnostic/nonphysical, with explicit measurement-role attributes. Existing IDs, units, Recorder state classes, optional feature gates and heating settings are unchanged. Independent sensor discovery and manual reference selection reject analytical values. No extra cloud calls. Offline regression tests added; live HA registry behavior still requires verification.

@@ -1,10 +1,10 @@
 const assert=require("node:assert/strict");
 const fs=require("node:fs"),vm=require("node:vm");
 const source=fs.readFileSync("custom_components/tado/www/tado-x-room-diagnostics-card.js","utf8");
-const ctx=vm.createContext({Date,Math,Number,Map,Set});
+const ctx=vm.createContext({Date,Math,Number,Map,Set,Intl});
 vm.runInContext(source.slice(source.indexOf("const num="),source.indexOf("function element"))+
- source.slice(source.indexOf("function celsius("),source.indexOf("class Optimisation extends Base"))+
- "\nthis.compare=historicalComparison;this.targets=historicalTargets;",ctx);
+ source.slice(source.indexOf("function periodMean("),source.indexOf("class Optimisation extends Base"))+
+ "\nthis.compare=historicalComparison;this.targets=historicalTargets;this.build=buildHeatingAnalysis;this.csvCell=analysisCsvCell;this.clock=analysisClock;this.homeSources=analysisHomeSources;",ctx);
 const start=Date.parse("2026-11-20T00:00:00Z"),end=start+3600000;
 const row=v=>[{start,end,mean:v}];
 const room={id:"1",mapping:{mode:"automatic",sources:["sensor.a","sensor.b"]},metrics:{temperature:{entity_id:"sensor.t",attributes:{unit_of_measurement:"°C"}},heating:{entity_id:"sensor.d"},target_temperature:{entity_id:"sensor.target",attributes:{unit_of_measurement:"°C"}}}};
@@ -24,3 +24,26 @@ assert.equal(ctx.compare(stats,room,states,"day").heating_above_target,undefined
 const rows=[{last_updated:new Date(start).toISOString(),state:"heat",attributes:{temperature:20}},{last_updated:new Date(start+1800000).toISOString(),state:"heat",attributes:{temperature:22}}];
 assert.equal(ctx.targets(rows,start,end,"°C")[0].mean,21);
 console.log("Retrospective heating comparisons passed");
+
+const hour=3600000, fullStart=Date.parse("2026-12-01T05:00:00Z"),fullEnd=fullStart+5*hour;
+const rows5=[0,1,2,3,4].map(i=>({start:fullStart+i*hour,end:fullStart+(i+1)*hour,mean:6}));
+const warm=[0,1,2,3,4].map(i=>({start:fullStart+i*hour,end:fullStart+(i+1)*hour,mean:19+i/2}));
+const demandRows=rows5.map(r=>({...r,mean:40}));
+const r1={id:"1",name:"Living",mapping:{mode:"automatic",sources:["sensor.ref"]},metrics:{temperature:{entity_id:"sensor.t",attributes:{unit_of_measurement:"°C"}},heating:{entity_id:"sensor.d"}}};
+const input={start:fullStart,end:fullEnd,zone:"Europe/Brussels",period:"hour",rooms:[r1],stats:{"sensor.out":rows5,"sensor.t":warm,"sensor.d":demandRows},paired:{"1":{reference_temperature:warm}},gas:{data_mode:"live_reconciled",source_hours:5,complete:true,start_time:new Date(fullStart).toISOString(),end_time:new Date(fullEnd).toISOString(),vaillant_heating_kwh:10},capacity:{"1":2},homeSources:{outdoor:"sensor.out"},states:{"sensor.out":{attributes:{unit_of_measurement:"°C"}}},errors:[]};
+let a=ctx.build(input);
+assert.equal(a.energy.heating_degree_days,2.5);
+assert.equal(a.energy.gas_kwh_per_hdd,4);
+assert.equal(a.weighted_demand.mean,40);
+assert.equal(a.rooms[0].morning_recovery.mean_c,2);
+assert.equal(a.rooms[0].morning_recovery.paired_days,1);
+assert.equal(a.rooms[0].metrics.reference_temperature.coverage.percent,100);
+input.stats["sensor.out"]=rows5.slice(1);
+a=ctx.build(input);assert.equal(a.energy.gas_kwh_per_hdd,null);
+assert.equal(a.household.outdoor.coverage.hours,4);
+input.stats["sensor.out"]=rows5;input.gas.source_hours=4;
+assert.equal(ctx.build(input).energy.gas_kwh_per_hdd,null);
+assert.equal(ctx.csvCell("=1+1"),'"\'=1+1"');
+assert.equal(ctx.csvCell(-3),"-3");
+assert.equal(ctx.clock(fullStart,"Europe/Brussels").hour,6);
+console.log("Heating analysis coverage, HDD, local profile and CSV tests passed");
