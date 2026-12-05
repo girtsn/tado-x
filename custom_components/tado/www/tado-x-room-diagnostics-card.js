@@ -350,7 +350,7 @@ function downloadHeatingAnalysis(filename,content,type){
 class Optimisation extends Base{
   constructor(){super();this._stats={};this._paired={};this._gas=null;this._capacity={};this._request=0;this._period="hour";this._busy=false;this._error="";this._mappingMessage="";this._range=null;this._key="";}
   _enabled(){return this._states().some(s=>s.attributes?.feature==="household_vaillant_mypyllant_gas_allocation"&&s.state==="on");}
-  set dateRange(value){if(!value||(this._range?.start===value.start&&this._range?.end===value.end))return;this._range=value;if(this.isConnected)this._load();}
+  set dateRange(value){if(!value||(this._range?.start===value.start&&this._range?.end===value.end))return;this._range=value;this._exportMessage="";if(this.isConnected)this._load();}
   get dateRange(){return this._range;}
   set hass(value){this._hass=value;if(!this.isConnected)return;
     const rooms=this._rooms(),ids=this._sourceKey(rooms);
@@ -417,11 +417,21 @@ class Optimisation extends Base{
     }catch(e){if(request===this._request)this._error=String(e?.message||e);}
     finally{if(request===this._request){this._busy=false;this._render();}}
   }
-  _download(){
-    if(this._busy||!this._selected)return;
+  async _download(){
+    if(this._busy||!this._selected||this._exportBusy)return;
+    const selected=this._selected, range={...this._range};
+    this._exportBusy=true;this._exportMessage="Preparing JSON export…";this._render();
+    try{
+      await new Promise(resolve=>setTimeout(resolve,50));
+      if(this._selected!==selected||this._range.start!==range.start||this._range.end!==range.end)throw Error("Selected period changed; please retry.");
     const snapshots=[this._selected,this._previous].filter(Boolean);
-    const stem="tado-heating-analysis-"+this._selected.summary.start.slice(0,10);
-    downloadHeatingAnalysis(stem+".json",JSON.stringify({schema_version:2,generated_at:new Date().toISOString(),notes:["Local Recorder data; no upload","References reconstructed using current sensor mapping","Flow settings are not measured boiler flow","Gas allocation is modelled; check source completeness and quality","Previous period has equal elapsed duration","Current offsets and quality snapshots are not historical measurements; inspect retained events and coverage"],periods:snapshots},null,2),"application/json");
+    const zone=selected.summary.time_zone||this._hass?.config?.time_zone||"UTC";
+    const day=value=>{const parts=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(value));const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
+    const stem="tadox_"+day(range.start)+"_to_"+day(Date.parse(range.end)-1);
+    downloadHeatingAnalysis(stem+".json",JSON.stringify({schema_version:2,integration:"tado",integration_version:"2026.12.3",generated_at:new Date().toISOString(),timezone:zone,period:{start:range.start,end_exclusive:range.end,observed_end_exclusive:selected.summary.end_exclusive,resolution:selected.summary.resolution},notes:["Local Recorder data; no upload","References reconstructed using current sensor mapping","Flow settings are not measured boiler flow","Gas allocation is modelled; check source completeness and quality","Previous period has equal elapsed duration","Current offsets and quality snapshots are not historical measurements; inspect retained events and coverage"],periods:snapshots},null,2),"application/json");
+    this._exportMessage="Download started: "+stem+".json";
+    }catch(e){this._exportMessage="Export failed: "+String(e?.message||e);}
+    finally{this._exportBusy=false;this._render();}
   }
   _analysisTable(card){
     if(!this._selected||this._busy)return;
@@ -551,7 +561,7 @@ class Optimisation extends Base{
     if(!this._hass)return;const card=this._card();
     if(!this._enabled()){card.append(element("p","Enable optional household energy features to use optimisation.","note"));return;}
     card.append(element("p","Historical comparisons use aligned Recorder buckets and the current sensor selection, including data recorded before TadoX optimisation was installed. They are estimates from bucket means, not exact paired samples. Current readings are shown separately.","note"));
-    const actions=element("div",null,"actions");const refresh=button(this._busy?"Loading…":"Refresh statistics",()=>this._load());refresh.disabled=this._busy;actions.append(refresh);const download=button("Download heating analysis (JSON)",()=>this._download());download.disabled=this._busy||!this._selected;actions.append(download);card.append(actions);
+    const actions=element("div",null,"actions");const refresh=button(this._busy?"Loading…":"Refresh statistics",()=>this._load());refresh.disabled=this._busy;actions.append(refresh);const download=button("Download heating analysis (JSON)",()=>this._download());download.disabled=this._busy||!this._selected||this._exportBusy;download.textContent=this._exportBusy?"Preparing JSON export…":"Download heating analysis (JSON)";actions.append(download);card.append(actions);if(this._exportMessage){const status=element("p",this._exportMessage,"note");status.setAttribute("role","status");card.append(status);}
     if(this._error)card.append(element("p",this._error,"error"));
     if(this._mappingMessage)card.append(element("p",this._mappingMessage,"note"));
     this._analysisTable(card);
