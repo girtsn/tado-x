@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, cal
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import selector, entity_registry as er
 from homeassistant.helpers.service import async_register_admin_service
-from .eiq_meter import request_history, comparison
+from .eiq_meter import request_history, comparison, HistoryError
 from .meter_reading_date import resolve_meter_reading_date
 from homeassistant.util import dt as dt_util
 
@@ -81,8 +81,10 @@ def setup_services(
             raise ServiceValidationError("Select a loaded Tado home")
         try:
             rows = await coordinator._async_tado_call(request_history, coordinator._tado, coordinator.home_id)
+        except HistoryError as err:
+            raise HomeAssistantError(str(err)) from None
         except Exception:
-            raise HomeAssistantError("Energy IQ history unavailable or response format unsupported") from None
+            raise HomeAssistantError("Energy IQ history failed in coordinator or client setup") from None
         result = {"source":"tado_energy_iq","records":rows,"observed_at":datetime.now(timezone.utc).isoformat(),
                   "unit_confirmed_by_provider":bool(rows) and all(r["unit"] is not None for r in rows)}
         if "reading_date" in call.data:
