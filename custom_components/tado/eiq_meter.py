@@ -36,9 +36,10 @@ def describe_shape(raw):
 
 def parse_history(raw):
     if isinstance(raw,dict):
-        if "meterReadings" not in raw or "message" in raw or "errors" in raw:
+        envelopes=[key for key in ("readings","meterReadings") if key in raw]
+        if len(envelopes)!=1 or any(key in raw for key in ("message","errors","error")):
             raise ValueError("Unsupported Energy IQ history response")
-        raw=raw["meterReadings"]
+        raw=raw[envelopes[0]]
     if not isinstance(raw,list):
         raise ValueError("Unsupported Energy IQ history response")
     rows=[]
@@ -54,7 +55,12 @@ def parse_history(raw):
         unit=item.get("unit")
         if unit is not None and unit not in ("m3","m³","M_3"):
             raise ValueError("Unsupported meter unit")
-        rows.append({"date":d,"reading":v,"unit":unit})
+        row={"date":d,"reading":v,"unit":unit}
+        if "id" in item:
+            if not isinstance(item["id"],str) or not item["id"] or len(item["id"])>256:
+                raise ValueError("Invalid history record")
+            row["id"]=item["id"]
+        rows.append(row)
     return sorted(rows,key=lambda x:(x["date"],x["reading"]))
 
 def comparison(rows,day,value):
