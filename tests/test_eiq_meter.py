@@ -18,3 +18,11 @@ class HistoryTests(unittest.TestCase):
     def test_invalid(self):
         for raw in ({}, {"message":"error"},[{"date":"2026-01-01","reading":True}],[{"date":"2026-01-01","reading":1,"unit":"kWh"}]):
             with self.assertRaises(ValueError):m.parse_history(raw)
+
+    def test_sanitized_shape(self):
+        raw={"meterReadings":[{"date":"2026-01-01","reading":123456789,"unit":"secret","personal-id-abc":"private"}],"token":"secret_token"}
+        shape=m.describe_shape(raw)
+        self.assertIn("meterReadings:list[1]",shape)
+        self.assertIn("reading:int",shape)
+        for secret in ("2026-01-01","123456789","secret","personal-id-abc","token","private"):
+            self.assertNotIn(secret,shape)
