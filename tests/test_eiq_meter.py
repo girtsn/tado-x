@@ -26,3 +26,12 @@ class HistoryTests(unittest.TestCase):
         self.assertIn("reading:int",shape)
         for secret in ("2026-01-01","123456789","secret","personal-id-abc","token","private"):
             self.assertNotIn(secret,shape)
+
+    def test_observed_envelope(self):
+        rows=m.parse_history({"readings":[{"id":"synthetic-a","date":"2026-01-01","reading":10,"extra":True},{"id":"synthetic-b","date":"2026-02-01","reading":20,"extra":False}]})
+        self.assertEqual(len(rows),2)
+        self.assertEqual(rows[1],{"date":"2026-02-01","reading":20,"unit":None,"id":"synthetic-b"})
+        self.assertEqual(m.comparison(rows,"2026-02-01",20)["status"],"matching")
+    def test_ambiguous_envelope(self):
+        for raw in ({"readings":[],"meterReadings":[]},{"readings":[],"error":"failed"},{"readings":{}},{"readings":[{"id":123,"date":"2026-01-01","reading":10}]}):
+            with self.assertRaises(ValueError):m.parse_history(raw)
