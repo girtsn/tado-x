@@ -4,9 +4,35 @@ The known endpoint is inherited by Tado X in python-tado 0.18.15.
 Keep strict parsing until the live GET response is verified.
 """
 from datetime import date
-from hashlib import sha256
-import json
+import re
 from math import isfinite
+
+class HistoryError(ValueError):
+    """Sanitized, user-visible diagnostic; never contains response values."""
+
+def describe_shape(raw):
+    """Report only structural types and recognized field names, never values."""
+    known={"meterReadings","readings","data","items","results","history","values","date",
+           "reading","value","unit","meterReading","meterReadingDate","timestamp",
+           "measurement","measurementDate","meterReadingValue","readingDate",
+           "meterReadingUnit","type","meterType","id","createdAt","updatedAt",
+           "message","errors","error","code","status","startDate","endDate",
+           "gas","electricity","amount","index","indexRead","meterReadingType",
+           "gasMeterReadings","energyType","source","consumption","total","meter",
+           "unitOfMeasure","unitOfMeasurement","measurementUnit","readingValue",
+           "recordedAt","dateTime","content","result","_embedded"}
+    def describe(v,depth=0):
+        if depth>=4:return type(v).__name__
+        if isinstance(v,dict):
+            keys=sorted(k for k in v if k in known)
+            fields=", ".join(k+":"+describe(v[k],depth+1) for k in keys[:18])
+            # Arbitrary keys may themselves be sensitive (dates, IDs, etc.).
+            extra=len(v)-len(keys)
+            return "object{"+fields+(", "+str(extra)+" unrecognized field(s)" if extra else "")+"}"
+        if isinstance(v,list):
+            return "list["+str(len(v))+"]"+(" of "+describe(v[0],depth+1) if v else "")
+        return type(v).__name__
+    return describe(raw)[:600]
 
 def parse_history(raw):
     if isinstance(raw,dict):
@@ -44,18 +70,35 @@ def request_history(client,home_id):
     """Bounded GET using existing auth; run under coordinator API lock."""
     import requests
     http=client._http
-    http._refresh_token()
-    auth=http._headers.get("Authorization")
+    try:
+        http._refresh_token()
+        auth=http._headers.get("Authorization")
+    except Exception:
+        raise HistoryError("Authentication refresh failed before GET") from None
     if not isinstance(auth,str) or not auth.startswith("Bearer "):
-        raise ValueError("Energy IQ authentication unavailable")
+        raise HistoryError("Authentication unavailable before GET")
+    if isinstance(home_id,str) and re.fullmatch(r"[0-9]{1,18}",home_id):
+        home_id=int(home_id)
     if type(home_id) is not int or home_id<=0:
-        raise ValueError("Invalid home")
+        raise HistoryError("Invalid home identifier type")
     # Fresh transport avoids PyTado's response hooks and retry loop.
-    with requests.Session() as session:
-        response=session.get(f"https://energy-insights.tado.com/api/homes/{home_id}/meterReadings",
-            headers={"Authorization":auth,"Accept":"application/json"},
-            timeout=(5,15),allow_redirects=False)
-        if response.status_code!=200:
-            raise ValueError(f"Energy IQ history HTTP {response.status_code}")
-        raw=response.json()
-    return parse_history(raw)
+    try:
+        with requests.Session() as session:
+            response=session.get(f"https://energy-insights.tado.com/api/homes/{home_id}/meterReadings",
+                headers={"Authorization":auth,"Accept":"application/json",
+                         "User-Agent":http._headers.get("user-agent","HomeAssistant/tado-x")},
+                timeout=(5,15),allow_redirects=False)
+            if response.status_code!=200:
+                raise HistoryError(f"Meter history GET HTTP {response.status_code}")
+            try:
+                raw=response.json()
+            except ValueError:
+                raise HistoryError("Meter history GET HTTP 200; response is not JSON") from None
+    except requests.exceptions.Timeout:
+        raise HistoryError("Meter history GET timed out") from None
+    except requests.exceptions.RequestException:
+        raise HistoryError("Meter history GET transport failed") from None
+    try:
+        return parse_history(raw)
+    except ValueError:
+        raise HistoryError("Meter history GET HTTP 200; unsupported JSON structure: "+describe_shape(raw)) from None
