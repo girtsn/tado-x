@@ -592,3 +592,25 @@ x_configure_temperature_reference:
           filter:
             domain: sensor
             device_class: temperature
+
+
+eiq_meter_history:
+  name: Energy IQ meter readings
+  description: Read actual Tado Energy IQ meter history and optionally compare a date and cumulative index. Read-only.
+  fields:
+    config_entry:
+      required: true
+      selector:
+        config_entry:
+          integration: tado
+    reading_date:
+      required: false
+      selector:
+        date:
+    reading:
+      required: false
+      selector:
+        number:
+          mode: box
+          min: 0
+          step: 1

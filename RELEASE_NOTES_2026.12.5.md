@@ -1,0 +1,3 @@
+# 2026.12.5 — Energy IQ meter history
+
+Adds explicit read-only Energy IQ history and exact-date comparison service, plus a Meter readings tab in the existing Heating panel with the shared date selector and JSON export. Existing login and API lock are reused; bounded direct GET avoids upstream retry loop. Strict response parsing; unsupported shapes fail closed. Unit is not inferred if absent. No automatic history polling, no change to legacy meter submission, and no new write actions in this release. Live response format and unit still need verification on a real home. The new comparison is preparation for the guarded Ikmenesa checklist workflow.

@@ -8,6 +8,10 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import selector, entity_registry as er
+from homeassistant.helpers.service import async_register_admin_service
+from .eiq_meter import request_history, comparison
+from .meter_reading_date import resolve_meter_reading_date
+from homeassistant.util import dt as dt_util
 
 from .tadox_ext import DAYS, TadoXClient, canonical_day, schedule_signature
 from .heat_allocation import (
@@ -69,6 +73,31 @@ def setup_services(
         hass.services.async_register(
             DOMAIN, SERVICE_ADD_METER_READING, add_meter_reading, SCHEMA_ADD_METER_READING
         )
+
+    async def eiq_meter_history(call: ServiceCall) -> dict:
+        entry = hass.config_entries.async_get_entry(call.data[CONF_CONFIG_ENTRY])
+        coordinator = getattr(getattr(entry, "runtime_data", None), "coordinator", None)
+        if entry is None or entry.domain != DOMAIN or entry.state.value != "loaded" or coordinator is None:
+            raise ServiceValidationError("Select a loaded Tado home")
+        try:
+            rows = await coordinator._async_tado_call(request_history, coordinator._tado, coordinator.home_id)
+        except Exception:
+            raise HomeAssistantError("Energy IQ history unavailable or response format unsupported") from None
+        result = {"source":"tado_energy_iq","records":rows,"observed_at":datetime.now(timezone.utc).isoformat(),
+                  "unit_confirmed_by_provider":bool(rows) and all(r["unit"] is not None for r in rows)}
+        if "reading_date" in call.data:
+            try:
+                day = resolve_meter_reading_date(call.data["reading_date"],dt_util.now().date())
+                result["comparison"]=comparison(rows,day,call.data["reading"])
+            except (ValueError, KeyError):
+                raise ServiceValidationError("Specify a valid date and whole cumulative reading") from None
+        return result
+
+    if not hass.services.has_service(DOMAIN,"eiq_meter_history"):
+        async_register_admin_service(hass,DOMAIN,"eiq_meter_history",eiq_meter_history,
+            schema=vol.Schema({vol.Required(CONF_CONFIG_ENTRY):str,
+                vol.Optional("reading_date"):str,vol.Optional("reading"):vol.All(int,vol.Range(min=0))}),
+            supports_response=SupportsResponse.ONLY)
 
     # New X users always get X controls; household-only actions remain
     # unregistered until a matching home has the explicit energy option.

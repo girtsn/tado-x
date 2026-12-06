@@ -1,0 +1,20 @@
+import importlib.util
+from pathlib import Path
+import unittest
+spec=importlib.util.spec_from_file_location("eiq",Path(__file__).resolve().parents[1]/"custom_components/tado/eiq_meter.py")
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+
+class HistoryTests(unittest.TestCase):
+    def test_history(self):
+        rows=m.parse_history({"meterReadings":[{"date":"2026-02-01","reading":20},{"date":"2026-01-01","reading":10}]})
+        self.assertEqual(rows[0]["reading"],10)
+        self.assertEqual(m.comparison(rows,"2026-02-01",20)["status"],"matching")
+        self.assertEqual(m.comparison(rows,"2026-02-01",21)["status"],"discrepancy")
+        self.assertEqual(m.comparison(rows,"2026-03-01",21)["status"],"missing")
+        self.assertTrue(m.comparison(rows,"2026-03-01",19)["counter_conflict"])
+    def test_duplicate(self):
+        rows=m.parse_history([{"date":"2026-01-01","reading":10}]*2)
+        self.assertEqual(m.comparison(rows,"2026-01-01",10)["status"],"discrepancy")
+    def test_invalid(self):
+        for raw in ({}, {"message":"error"},[{"date":"2026-01-01","reading":True}],[{"date":"2026-01-01","reading":1,"unit":"kWh"}]):
+            with self.assertRaises(ValueError):m.parse_history(raw)

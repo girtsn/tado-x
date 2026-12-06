@@ -148,6 +148,21 @@
           "description": "Actual meter inspection date (YYYY-MM-DD). Defaults to today in Home Assistant’s local timezone. Future dates are not accepted."
         }
       }
+    },
+    "eiq_meter_history": {
+      "name": "Energy IQ meter readings",
+      "description": "Read actual Energy IQ meter history and optionally compare an inspection date and cumulative reading.",
+      "fields": {
+        "config_entry": {
+          "name": "Tado home"
+        },
+        "reading_date": {
+          "name": "Reading date"
+        },
+        "reading": {
+          "name": "Cumulative reading"
+        }
+      }
     }
   },
   "issues": {
