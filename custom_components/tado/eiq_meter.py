@@ -100,5 +100,8 @@ def request_history(client,home_id):
         raise HistoryError("Meter history GET transport failed") from None
     try:
         return parse_history(raw)
-    except ValueError:
-        raise HistoryError("Meter history GET HTTP 200; unsupported JSON structure: "+describe_shape(raw)) from None
+    except ValueError as err:
+        reason=str(err)
+        if reason not in {"Unsupported Energy IQ history response","Invalid history record","Invalid meter date","Invalid meter index","Unsupported meter unit"}:
+            reason="Invalid date or value format"
+        raise HistoryError("Meter history GET HTTP 200; "+reason+"; structure: "+describe_shape(raw)) from None
