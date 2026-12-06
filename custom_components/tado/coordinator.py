@@ -12,7 +12,8 @@ from requests import RequestException
 
 from homeassistant.components.climate import PRESET_AWAY, PRESET_HOME
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 if TYPE_CHECKING:
@@ -28,6 +29,8 @@ from .const import (
     TEMP_OFFSET,
     TYPE_HEATING,
 )
+
+from .meter_reading_date import resolve_meter_reading_date
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -495,9 +498,14 @@ class TadoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         self.async_update_listeners()
         return reported_offset(snapshot)
 
-    async def set_meter_reading(self, reading: int) -> dict[str, Any]:
-        """Send meter reading to Tado."""
-        dt: str = datetime.now().strftime("%Y-%m-%d")
+    async def set_meter_reading(
+        self, reading: int, *, reading_date: str | None = None
+    ) -> dict[str, Any]:
+        """Send a meter reading for the selected local civil date."""
+        try:
+            dt = resolve_meter_reading_date(reading_date, dt_util.now().date())
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
         if self._tado is None:
             raise HomeAssistantError("Tado client is not initialized")
 
