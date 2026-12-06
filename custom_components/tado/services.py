@@ -1,6 +1,7 @@
 """Services for the Tado integration."""
 
 import logging
+import asyncio
 from datetime import datetime, timezone
 
 import voluptuous as vol
@@ -10,6 +11,8 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import selector, entity_registry as er
 from homeassistant.helpers.service import async_register_admin_service
 from .eiq_meter import request_history, comparison, HistoryError
+from .eiq_submission import prepare_provider, submit as submit_eiq
+from homeassistant.helpers.storage import Store
 from .meter_reading_date import resolve_meter_reading_date
 from homeassistant.util import dt as dt_util
 
@@ -99,6 +102,59 @@ def setup_services(
         async_register_admin_service(hass,DOMAIN,"eiq_meter_history",eiq_meter_history,
             schema=vol.Schema({vol.Required(CONF_CONFIG_ENTRY):str,
                 vol.Optional("reading_date"):str,vol.Optional("reading"):vol.All(int,vol.Range(min=0))}),
+            supports_response=SupportsResponse.ONLY)
+
+    # These actions never change the Energy IQ meter/bill mode or unit.
+    eiq_locks = {}
+
+    def eiq_target(call):
+        entry = hass.config_entries.async_get_entry(call.data[CONF_CONFIG_ENTRY])
+        coordinator = getattr(getattr(entry, "runtime_data", None), "coordinator", None)
+        if entry is None or entry.domain != DOMAIN or entry.state.value != "loaded" or coordinator is None:
+            raise ServiceValidationError("Select a loaded Tado home")
+        home_id = str(coordinator.home_id)
+        if not home_id.isascii() or not home_id.isdecimal() or not 1 <= len(home_id) <= 18:
+            raise ServiceValidationError("Invalid Tado home")
+        day = resolve_meter_reading_date(call.data["reading_date"], dt_util.now().date())
+        value = call.data["reading"]
+        if type(value) is not int or not 0 <= value <= 10**12:
+            raise ServiceValidationError("Expected whole cumulative meter reading")
+        store = Store(hass, 1, f"tado.eiq_submissions.{int(home_id)}")
+        return coordinator, day, value, store, eiq_locks.setdefault(int(home_id), asyncio.Lock())
+
+    async def eiq_prepare(call):
+        try:
+            coordinator, day, value, store, lock = eiq_target(call)
+            if lock.locked():
+                raise ValueError("Submission or preparation in progress")
+            async with lock:
+                return await prepare_provider(coordinator, day, value, store)
+        except HistoryError as err:
+            raise HomeAssistantError(str(err)) from None
+        except Exception:
+            raise HomeAssistantError("Energy IQ preparation blocked; check home, date and history") from None
+
+    async def eiq_submit(call):
+        try:
+            if call.data["confirm"] is not True or call.data["checked_meter_mode_m3"] is not True:
+                raise ValueError("Explicit confirmation required")
+            coordinator, day, value, store, lock = eiq_target(call)
+            if lock.locked():
+                raise ValueError("Submission in progress")
+            async with lock:
+                return await submit_eiq(coordinator, day, value, call.data["signature"], store)
+        except Exception:
+            raise HomeAssistantError("Energy IQ submission blocked or uncertain; check actual history before further action") from None
+
+    eiq_schema = {vol.Required(CONF_CONFIG_ENTRY):str, vol.Required("reading_date"):str,
+                  vol.Required("reading"):vol.All(int,vol.Range(min=0,max=10**12))}
+    if not hass.services.has_service(DOMAIN,"eiq_prepare_submission"):
+        async_register_admin_service(hass,DOMAIN,"eiq_prepare_submission",eiq_prepare,
+            schema=vol.Schema(eiq_schema),supports_response=SupportsResponse.ONLY)
+    if not hass.services.has_service(DOMAIN,"eiq_submit_recording"):
+        async_register_admin_service(hass,DOMAIN,"eiq_submit_recording",eiq_submit,
+            schema=vol.Schema({**eiq_schema,vol.Required("signature"):str,
+                vol.Required("confirm"):bool,vol.Required("checked_meter_mode_m3"):bool}),
             supports_response=SupportsResponse.ONLY)
 
     # New X users always get X controls; household-only actions remain
