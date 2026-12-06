@@ -163,6 +163,45 @@
           "name": "Cumulative reading"
         }
       }
+    },
+    "eiq_prepare_submission": {
+      "name": "Prepare Energy IQ meter submission",
+      "description": "Compare actual provider history with a proposed whole cumulative reading. No write.",
+      "fields": {
+        "config_entry": {
+          "name": "Tado home"
+        },
+        "reading_date": {
+          "name": "Inspection date"
+        },
+        "reading": {
+          "name": "Cumulative reading"
+        }
+      }
+    },
+    "eiq_submit_recording": {
+      "name": "Submit verified Energy IQ meter reading",
+      "description": "Submit one prepared reading and independently check history. Never changes meter/bill mode or unit.",
+      "fields": {
+        "config_entry": {
+          "name": "Tado home"
+        },
+        "reading_date": {
+          "name": "Inspection date"
+        },
+        "reading": {
+          "name": "Cumulative reading"
+        },
+        "signature": {
+          "name": "Preparation signature"
+        },
+        "confirm": {
+          "name": "Confirm submission"
+        },
+        "checked_meter_mode_m3": {
+          "name": "Existing meter readings mode and m³ verified"
+        }
+      }
     }
   },
   "issues": {

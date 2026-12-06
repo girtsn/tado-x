@@ -614,3 +614,58 @@ eiq_meter_history:
           mode: box
           min: 0
           step: 1
+
+
+eiq_prepare_submission:
+  name: Prepare Energy IQ meter submission
+  description: Read actual history and compare a proposed cumulative meter reading. No write.
+  fields:
+    config_entry:
+      required: true
+      selector:
+        config_entry:
+          integration: tado
+    reading_date:
+      required: true
+      selector:
+        date:
+    reading:
+      required: true
+      selector:
+        number:
+          mode: box
+          min: 0
+          step: 1
+
+eiq_submit_recording:
+  name: Submit verified Energy IQ meter reading
+  description: Revalidate prepared reading, reserve one attempt, submit once and read back. Does not change Energy IQ settings.
+  fields:
+    config_entry:
+      required: true
+      selector:
+        config_entry:
+          integration: tado
+    reading_date:
+      required: true
+      selector:
+        date:
+    reading:
+      required: true
+      selector:
+        number:
+          mode: box
+          min: 0
+          step: 1
+    signature:
+      required: true
+      selector:
+        text:
+    confirm:
+      required: true
+      selector:
+        boolean:
+    checked_meter_mode_m3:
+      required: true
+      selector:
+        boolean:

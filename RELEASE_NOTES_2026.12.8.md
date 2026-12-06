@@ -1,0 +1,3 @@
+# 2026.12.8 — Guarded Energy IQ submission
+
+Adds administrator-only prepare and submit actions, using the existing authenticated home. Exact date/value comparison, recent recordings, nearby-date warnings, counter checks, snapshot signature, durable local reservation before one POST, independent read-back, no automatic retry. Explicitly confirm that the existing Energy IQ mode is meter readings and the unit is m³. Never modify mode or unit (changing them can delete history). Missing unit remains unknown. Legacy action unchanged for backwards compatibility. New action is experimental until a genuine reviewed submission is live verified; no actual writes in development. No changes to heating controls. Ikmenesa checklist integration is separate.
