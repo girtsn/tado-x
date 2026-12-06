@@ -60,7 +60,7 @@ class TadoXManagedHeatingPanel extends HTMLElement {
   set narrow(value){this._narrow=Boolean(value);}
   set route(value){
     const requested=(value?.path||"").split("/").filter(Boolean)[0];
-    const tab=["schedules","consumption","optimisation"].includes(requested)?requested:"overview";
+    const tab=["schedules","consumption","optimisation","meter-readings"].includes(requested)?requested:"overview";
     if(tab!==this._tab){
       this._tab=tab;
       if(this._hass)this._render();
@@ -220,7 +220,7 @@ class TadoXManagedHeatingPanel extends HTMLElement {
     const tabs=this._element("nav",null,"tabs");
     const links=[["Overview","overview"]];
     if(enabled)links.push(["Consumption","consumption"],["Optimisation","optimisation"]);
-    links.push(["Schedules","schedules"]);
+    links.push(["Schedules","schedules"],["Meter readings","meter-readings"]);
     for(const [name,key] of links){
       const button=this._element("button",name,"tab"+(this._tab===key?" selected":""));
       button.type="button";
@@ -280,6 +280,43 @@ class TadoXManagedHeatingPanel extends HTMLElement {
       }
       layout.append(aside);
       shell.append(layout);
+    }else if(this._tab==="meter-readings"){
+      const card=this._element("section",null,"text-card");
+      card.append(this._element("h2","Energy IQ meter readings"));
+      card.append(this._element("p","Actual provider recordings, not estimated gas consumption. Select a period above and load history. Unit is shown only when supplied by Tado."));
+      const actions=this._element("div",null,"tabs");
+      const load=this._element("button","Load history","tab"),download=this._element("button","Download JSON","tab");
+      const status=this._element("p",""),output=this._element("div");
+      actions.append(load,download);card.append(actions,status,output);
+      const civil=(v)=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(v));
+      const fetch=async(exporting)=>{
+        load.disabled=download.disabled=true;status.textContent=exporting?"Preparing JSON export…":"Retrieving Energy IQ recordings…";output.replaceChildren();
+        try{
+          const entry=this._panel?.config?.config_entry;
+          if(!entry)throw Error("Tado home not selected");
+          const range=this._dateRange||{};
+          const start=range.start||range.start_time,end=range.end||range.end_time;
+          if(!start||!end)throw Error("Select a valid period");
+          const first=civil(start),last=civil(new Date(new Date(end).getTime()-1));
+          const response=await this._hass.callWS({type:"call_service",domain:"tado",service:"eiq_meter_history",service_data:{config_entry:entry},return_response:true});
+          const data=response.response;
+          if(!Array.isArray(data?.records))throw Error("Unexpected Energy IQ response");
+          const records=data.records.filter(r=>r.date>=first&&r.date<=last);
+          const table=this._element("table");table.style.cssText="width:100%;text-align:left;border-collapse:collapse;font-size:14px";
+          const head=this._element("tr");for(const value of ["Date","Cumulative reading","Unit"])head.append(this._element("th",value));table.append(head);
+          for(const row of records){const tr=this._element("tr");for(const value of [row.date,row.reading,row.unit||"Not supplied"])tr.append(this._element("td",value));table.append(tr);}
+          output.append(table);status.textContent=records.length+" recordings in "+first+" – "+last;
+          if(exporting){
+            const filename="tado-energy-iq_"+first+"_to_"+last+".json";
+            const payload={schema_version:1,integration:"tado",integration_version:XH_ASSET_VERSION,source:data.source,period:{start_date:first,end_date:last},observed_at:data.observed_at,records};
+            const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));
+            const a=this._element("a");a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);status.textContent="Download started: "+filename;
+          }
+        }catch(e){status.textContent="Energy IQ history failed: "+(e?.message||"Unknown error");}
+        finally{load.disabled=download.disabled=false;}
+      };
+      load.onclick=()=>fetch(false);download.onclick=()=>fetch(true);
+      shell.append(card);
     }else if(enabled && ["consumption","optimisation"].includes(this._tab)){
       const layout=this._element("main",null,"layout single");
       layout.append(this._tab==="consumption"
