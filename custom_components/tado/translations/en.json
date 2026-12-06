@@ -142,6 +142,10 @@
         "reading": {
           "name": "Reading",
           "description": "Reading in m³ or kWh without decimals."
+        },
+        "reading_date": {
+          "name": "Reading date",
+          "description": "Actual meter inspection date (YYYY-MM-DD). Defaults to today in Home Assistant’s local timezone. Future dates are not accepted."
         }
       }
     }

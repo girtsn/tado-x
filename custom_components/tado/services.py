@@ -36,7 +36,8 @@ SCHEMA_ADD_METER_READING = vol.Schema(
                 "integration": DOMAIN,
             }
         ),
-        vol.Required(CONF_READING): vol.Coerce(int),
+        vol.Required(CONF_READING): vol.All(vol.Coerce(int), vol.Range(min=0)),
+        vol.Optional("reading_date"): str,
     }
 )
 
@@ -51,14 +52,15 @@ def setup_services(
         """Send meter reading to Tado."""
         entry_id: str = call.data[CONF_CONFIG_ENTRY]
         reading: int = call.data[CONF_READING]
-        _LOGGER.debug("Add meter reading %s", reading)
 
         entry = hass.config_entries.async_get_entry(entry_id)
-        if entry is None:
-            raise ServiceValidationError("Config entry not found")
+        if entry is None or entry.domain != DOMAIN:
+            raise ServiceValidationError("Tado config entry not found")
 
         coordinator = entry.runtime_data.coordinator
-        response: dict = await coordinator.set_meter_reading(call.data[CONF_READING])
+        response: dict = await coordinator.set_meter_reading(
+            reading, reading_date=call.data.get("reading_date")
+        )
 
         if ATTR_MESSAGE in response:
             raise HomeAssistantError(response[ATTR_MESSAGE])

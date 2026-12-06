@@ -76,6 +76,11 @@ add_meter_reading:
           mode: box
           min: 0
           step: 1
+    reading_date:
+      required: false
+      example: "2026-01-01"
+      selector:
+        date:
 
 
 x_list_rooms:
