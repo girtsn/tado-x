@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "domain": "tado",
+  "default_branch": "master",
+  "trigger": "workflow_run",
+  "validation_workflow": ".github/workflows/validate.yml",
+  "notes": "RELEASE_NOTES_{version}.md"
+}

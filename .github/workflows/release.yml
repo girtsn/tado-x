@@ -1,46 +1,48 @@
 name: Publish validated tado X release
-
 on:
   workflow_run:
-    workflows: ["Validate tado X HOPS controls and heating allocation"]
+    workflows: ['Validate tado X HOPS controls and heating allocation']
     types: [completed]
     branches: [master]
-
 permissions:
-  contents: write
-
+  contents: read
+concurrency:
+  group: validated-integration-publication
+  cancel-in-progress: false
 jobs:
   publish:
     if: >-
       ${{ github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_branch == 'master' &&
           github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out exact validated source
+        uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      - name: Publish validated HACS release
+      - name: Verify release safeguard regressions
+        run: python3 -m unittest discover -s .github -p test_release_guard.py -v
+      - name: Qualify exact current source and immutable version
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VALIDATED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 .github/release_guard.py
+      - name: Publish new qualified GitHub Release
+        if: steps.guard.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VALIDATED_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_TAG: ${{ steps.guard.outputs.tag }}
+          VALIDATED_SHA: ${{ steps.guard.outputs.sha }}
+          RELEASE_NOTES: ${{ steps.guard.outputs.notes }}
         run: |
           set -euo pipefail
-          current_sha=$(git ls-remote origin refs/heads/master | cut -f1)
-          if [[ "$VALIDATED_SHA" != "$current_sha" ]]; then
-            echo "Skipping stale validated commit $VALIDATED_SHA; master is $current_sha"
-            exit 0
-          fi
-          VERSION=$(python -c "import json; print(json.load(open('custom_components/tado/manifest.json'))['version'])")
-          if [[ ! "$VERSION" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{1,2}$ ]]; then
-            exit 0
-          fi
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            echo "Release already exists"
-            exit 0
-          fi
-          gh release create "v$VERSION" \
-            --target "$VALIDATED_SHA" \
-            --title "tado X v$VERSION" \
-            --notes-file "RELEASE_NOTES_$VERSION.md"
+          gh release create "$RELEASE_TAG" --target "$VALIDATED_SHA" --title "tado $RELEASE_TAG" --notes-file "$RELEASE_NOTES"
+          gh release view "$RELEASE_TAG" --json url,tagName,isDraft,isPrerelease

@@ -1,0 +1,35 @@
+name: Ecosystem development checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: development-governance-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release-policy:
+    name: Release policy regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m unittest discover -s .github -p test_release_guard.py -v
+      - name: Validate release policy and required source files
+        run: |
+          python - <<'PYCODE'
+          import json
+          from pathlib import Path
+          policy = json.loads(Path('.github/release-policy.json').read_text())
+          domain = policy['domain']
+          manifest = json.loads(Path(f'custom_components/{domain}/manifest.json').read_text())
+          assert manifest['domain'] == domain
+          assert Path(policy['validation_workflow']).is_file()
+          assert policy['trigger'] in ('workflow_run', 'release_branch')
+          assert Path('AGENTS.md').is_file() and Path('docs/development.md').is_file()
+          PYCODE
