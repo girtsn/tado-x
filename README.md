@@ -6,6 +6,7 @@ This is the maintained **girtsn/tado-x** custom integration for **tado° X**, wi
 
 ## What this maintained fork adds
 
+- **More reliable authentication:** OAuth device-code sign-in, protection against losing rotated refresh tokens during startup or failed data updates, and serialised API access. [Authentication fixes](docs/upstream-differences.md#authentication-and-session-reliability).
 - **An integration-managed Heating dashboard** with Overview and Schedules, shared date selection, mobile navigation, versioned assets and visible loading/retry states. Normal use needs no dashboard YAML or resource registration.
 - **Tado X controls and schedules:** room schedule editing, home heating actions and restart-safe timed boost recovery, with supported hot-water and flow settings.
 - **Better diagnostics:** cloud connection/staleness indicators, selected versus effective Home/Away history, and physical-device temperature offset controls with readback.

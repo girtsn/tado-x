@@ -17,7 +17,7 @@ At audited maintained commit [3cad7a8](https://github.com/girtsn/tado-x/commit/3
 
 | Area | Original standalone snapshot | Maintained distribution |
 |---|---|---|
-| Cloud sign-in | Earlier username/password-era integration | OAuth device-flow and token-persistence work from the licensed later Home Assistant fork |
+| Cloud sign-in and session reliability | Earlier username/password-era integration | OAuth device-code sign-in, plus maintained-fork fixes for rotating-token persistence and serialised shared-session requests |
 | Dashboard | No bundled dashboard in the original file tree | Integration-managed Heating panel, shared calendar, Overview and Schedules, mobile navigation and versioned frontend resources |
 | Heating controls | Base Tado X climate support | Schedule editor, home heating actions, restart-safe timed boosts, supported DHW/flow settings and post-action readback |
 | Health and presence | Base integration entities | Cloud connectivity/staleness diagnostics and aligned selected/effective presence history |
@@ -27,10 +27,22 @@ At audited maintained commit [3cad7a8](https://github.com/girtsn/tado-x/commit/3
 
 Standard Tado X controls do not require Vaillant. The existing household energy option, off for fresh installations, gates the optional energy/optimisation extensions. It still contains legacy household radiator defaults; review those before enabling it elsewhere. Source measurements, configuration, calculated indicators and estimated room allocations remain distinct. Missing historical data is not fabricated.
 
+## Authentication and session reliability
+
+OAuth device-code sign-in was adopted from the licensed later Home Assistant integration. This maintained fork then added authentication-reliability fixes beyond that borrowed login flow:
+
+- **Preserve rotated credentials during startup.** After authentication, update Home Assistant's config entry with the current refresh token before the first coordinator data fetch. A later data-fetch failure therefore does not skip that config-entry update. See the [refresh-token persistence fix](https://github.com/girtsn/tado-x/commit/dc17949c8e87e5bbe4d13d01d62207ccd3309dbb).
+- **Preserve tokens on request-failure paths.** Calls through the shared request wrapper attempt to save the current rotated token in a `finally` block, including when a request raises. Token-save errors are logged without replacing the original API exception. See the [per-request persistence and serialization fix](https://github.com/girtsn/tado-x/commit/ae9a404056a1d111aad99e15593a35afafcb89b0).
+- **Serialize access to the shared authenticated client.** Main polling, mobile-device updates and control calls use the same API lock. The extended Tado X/HOPS client reuses that authenticated PyTado client and wrapper instead of creating another login. This avoids concurrent refreshes in those shared-client call paths. See the [coordinator](../custom_components/tado/coordinator.py) and [extended client](../custom_components/tado/tadox_ext.py).
+- **Remove explicit refresh-token values from setup/coordinator debug messages.** Those messages describe authentication/persistence status rather than printing the stored or newly rotated refresh token. This scope covers the explicit refresh-token logging in those two components; review other diagnostic fields separately before sharing.
+
+These changes address avoidable repeated sign-in associated with losing refreshed credentials or concurrent token refreshes. Revoked credentials or provider outages may still require a fresh sign-in. Installation-specific outcomes are recorded separately from these implemented safeguards.
+
 ## Selected reliability and compatibility fixes
 
 | Improvement | Evidence |
 |---|---|
+| Preserve rotated OAuth tokens during startup and failed requests; serialize shared-client access | [Token persistence](https://github.com/girtsn/tado-x/commit/dc17949c8e87e5bbe4d13d01d62207ccd3309dbb), [serialization](https://github.com/girtsn/tado-x/commit/ae9a404056a1d111aad99e15593a35afafcb89b0) |
 | Managed panel updates its frontend assets without manual resource/YAML maintenance | [2026.11.17](../RELEASE_NOTES_2026.11.17.md) |
 | Panel loading registers before its dependencies, displays a retry state and prevents repeated version-reload loops | [2026.11.21](../RELEASE_NOTES_2026.11.21.md) |
 | Selected Home/Away/Auto mode is separate from the cloud's effective presence; unknown states remain unknown | [2026.11.25](../RELEASE_NOTES_2026.11.25.md) |
