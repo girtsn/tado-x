@@ -25,7 +25,7 @@ The custom integration uses the `tado` domain. Keep existing config entries, ent
 
 The directly licensed Tado X implementation comes from [Moritz Schmidt's Home Assistant fork](https://github.com/Moritz-Schmidt/hass-core/tree/4675216d222f68dc56d46f8d64e9c90cbe376038/homeassistant/components/tado); [oliviertassinari/tado-x](https://github.com/oliviertassinari/tado-x) is the original standalone/HACS package in this GitHub fork network. Source and packaging credit are retained in [NOTICE](NOTICE).
 
-Contributors can compare this repository directly with the standalone original and propose focused fixes without routing them through each intermediate fork. For Home Assistant Core contributions, use a branch based on Core's current source and requirements. Start with [upstream differences and contribution guidance](docs/upstream-differences.md).
+The original standalone repository is currently archived and read-only. Direct comparisons remain available for history; contributions can target this maintained distribution or an active compatible upstream. Similar authentication fixes exist in other projects and an upstream Core proposal. For Home Assistant Core contributions, use a branch based on Core's current source and requirements. See [related work and contribution guidance](docs/upstream-differences.md).
 
 ## Historical release notes and detailed behavior
 

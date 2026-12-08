@@ -53,9 +53,28 @@ These changes address avoidable repeated sign-in associated with losing refreshe
 
 These are changes in this maintained distribution. Where a feature did not exist in the original package, a later reliability fix is not a claim that the original package had that feature's defect. Release notes retain specific validation and live-verification limits.
 
+## Related authentication work
+
+Checked on 2026-12-08. Authentication reliability is an improvement included in this maintained fork; similar techniques exist in other integrations and upstream proposals.
+
+| Project / source | Verified overlap | Observed state |
+|---|---|---|
+| [Original standalone package](https://github.com/oliviertassinari/tado-x) | Original username/password-era implementation, before these fixes | Archived/read-only; default branch remains `9bfc0ac`, last pushed 2024-12-14 |
+| [Home Assistant Core PR #177970](https://github.com/home-assistant/core/pull/177970) | Preserve a rotated token in `finally` when a later coordinator update fails | Open/unmerged when checked; opened 2026-08-01, before this fork's October fixes. It does not add this fork's shared-client request wrapper |
+| [dannydraper/ha-tadox v0.2.0](https://github.com/dannydraper/ha-tadox/blob/v0.2.0/custom_components/tadox/api.py) | An asynchronous refresh lock and immediate persistence callback for rotated tokens | Verified in released v0.2.0 (2026-10-25); separate integration with domain `tadox` |
+| [rleatherb/ha-tado-x-enhanced v1.4.0](https://github.com/rleatherb/ha-tado-x-enhanced/blob/v1.4.0/custom_components/tado_x/api.py) | Serialized token renewal and a callback persisting updated credentials; retry/recovery handling | Verified in released v1.4.0 (2026-11-20); an independently maintained Exabird derivative with domain `tado_x` |
+| [exabird/ha-tado-x v1.8.11](https://github.com/exabird/ha-tado-x/blob/v1.8.11/custom_components/tado_x/api.py) | Persists refreshed credentials through a callback and provides reauthentication on invalid credentials | Verified in released v1.8.11 (2026-02-14); inspected API lacks the explicit token lock seen in Enhanced |
+| [ViktorRibchev/tado-x](https://github.com/ViktorRibchev/tado-x/tree/80a0910b7a2601c6206f3a58f912b153a3890098) | Contains this repository's `ae9a404` authentication commit and shared-wrapper implementation | Default head `80a0910` is descended from that commit; inherited work in a fork of this repository, not evidence of an independent implementation |
+
+The fork survey checked 24 other discovered default branches in the original standalone network, using pinned refs and relevant source blobs. Five coordinator blobs matched the earlier licensed OAuth implementation; one checked descendant contains this repository's additional hardening. The remaining surveyed branches retain the older file layout. Unmerged branches and every unrelated Tado integration were not exhaustively audited.
+
+Core PR #177970 and the released integrations are different delivery states. Core 2026.12.0's inspected coordinator still saves its token after the complete successful update sequence. Its config flow also rejects new Tado X setups; a Core authentication fix alone is not evidence of full Tado X support.
+
+The other integrations have different domains, entity models, feature sets and migration requirements. This source comparison does not establish a safe drop-in replacement. Shared approaches can inform focused improvements and tests while preserving the current installation's IDs, statistics and behavior.
+
 ## Contributing useful fixes upstream
 
-The current GitHub network root is `oliviertassinari/tado-x`. Comparisons and pull requests in that network can target that original directly; there is no need to merge through `gergodomotor/tado-x` first. Use the original repository as the base and your scoped branch as the head.
+The current GitHub network root is `oliviertassinari/tado-x`, which is archived/read-only when checked. Direct comparisons against it still work, but new upstream pull requests require that repository to be reopened. Contributions can instead target this maintained distribution or an active compatible project. An intermediate fork does not require an intermediate merge.
 
 The licensed Moritz implementation and Home Assistant Core belong to a different source/network lineage: the standalone package imported those files into its own history. To contribute to Core, start from current Core and port a focused, generic change with its required tests and dependency/API updates.
 
