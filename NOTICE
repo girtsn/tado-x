@@ -1,0 +1,19 @@
+Tado X custom integration for Home Assistant
+
+Inherited implementation:
+- Home Assistant Core contributors.
+- Tado X support by Moritz Schmidt, published in Moritz-Schmidt/hass-core
+  commit 4675216d222f68dc56d46f8d64e9c90cbe376038 (2024-12-02), under Apache License 2.0.
+  Source: https://github.com/Moritz-Schmidt/hass-core/tree/4675216d222f68dc56d46f8d64e9c90cbe376038/homeassistant/components/tado
+
+Historical standalone/HACS packaging:
+- Olivier Tassinari, oliviertassinari/tado-x.
+- gergodomotor/tado-x (intermediate README-only addition).
+The packaging history is retained; the sixteen inherited implementation/data
+files match the directly licensed source listed above.
+
+Subsequent OAuth device-flow source includes work from Karl Beecken's
+Apache-licensed Home Assistant fork. Current maintained integration: girtsn.
+
+This NOTICE records attribution and does not change licence terms.
+See LICENSE.md and docs/licensing.md for the licence and pinned source evidence.
