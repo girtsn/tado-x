@@ -1,5 +1,7 @@
 # tado X integration — Home Assistant fork
 
+Current source and published versions: [GitHub Releases](https://github.com/girtsn/tado-x/releases). Earlier version headings below are historical. See [development and release governance](docs/development.md); a merge/publication does not establish installation or live verification.
+
 ## v2026.12.2 — single JSON export with calibration and presence history
 
 Optimisation now has one local JSON download (schema 2), with per-device offset statistics and retained state transitions, effective/selected Tado presence and HA presence, and the latest Vaillant historical energy-quality check including reported dates in the selected range. Current values are clearly distinguished from history. No new cloud calls or settings changes. See [release notes](RELEASE_NOTES_2026.12.2.md).
