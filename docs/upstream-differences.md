@@ -17,7 +17,7 @@ At audited maintained commit [3cad7a8](https://github.com/girtsn/tado-x/commit/3
 
 | Area | Original standalone snapshot | Maintained distribution |
 |---|---|---|
-| Cloud sign-in | Earlier username/password-era integration | OAuth device-flow and token-persistence work from the licensed later Home Assistant fork |
+| Cloud sign-in and session reliability | Earlier username/password-era integration | OAuth device-code sign-in, plus maintained-fork fixes for rotating-token persistence and serialised shared-session requests |
 | Dashboard | No bundled dashboard in the original file tree | Integration-managed Heating panel, shared calendar, Overview and Schedules, mobile navigation and versioned frontend resources |
 | Heating controls | Base Tado X climate support | Schedule editor, home heating actions, restart-safe timed boosts, supported DHW/flow settings and post-action readback |
 | Health and presence | Base integration entities | Cloud connectivity/staleness diagnostics and aligned selected/effective presence history |
@@ -27,10 +27,22 @@ At audited maintained commit [3cad7a8](https://github.com/girtsn/tado-x/commit/3
 
 Standard Tado X controls do not require Vaillant. The existing household energy option, off for fresh installations, gates the optional energy/optimisation extensions. It still contains legacy household radiator defaults; review those before enabling it elsewhere. Source measurements, configuration, calculated indicators and estimated room allocations remain distinct. Missing historical data is not fabricated.
 
+## Authentication and session reliability
+
+OAuth device-code sign-in was adopted from the licensed later Home Assistant integration. This maintained fork then added authentication-reliability fixes beyond that borrowed login flow:
+
+- **Preserve rotated credentials during startup.** After authentication, update Home Assistant's config entry with the current refresh token before the first coordinator data fetch. A later data-fetch failure therefore does not skip that config-entry update. See the [refresh-token persistence fix](https://github.com/girtsn/tado-x/commit/dc17949c8e87e5bbe4d13d01d62207ccd3309dbb).
+- **Preserve tokens on request-failure paths.** Calls through the shared request wrapper attempt to save the current rotated token in a `finally` block, including when a request raises. Token-save errors are logged without replacing the original API exception. See the [per-request persistence and serialization fix](https://github.com/girtsn/tado-x/commit/ae9a404056a1d111aad99e15593a35afafcb89b0).
+- **Serialize access to the shared authenticated client.** Main polling, mobile-device updates and control calls use the same API lock. The extended Tado X/HOPS client reuses that authenticated PyTado client and wrapper instead of creating another login. This avoids concurrent refreshes in those shared-client call paths. See the [coordinator](../custom_components/tado/coordinator.py) and [extended client](../custom_components/tado/tadox_ext.py).
+- **Remove explicit refresh-token values from setup/coordinator debug messages.** Those messages describe authentication/persistence status rather than printing the stored or newly rotated refresh token. This scope covers the explicit refresh-token logging in those two components; review other diagnostic fields separately before sharing.
+
+These changes address avoidable repeated sign-in associated with losing refreshed credentials or concurrent token refreshes. Revoked credentials or provider outages may still require a fresh sign-in. Installation-specific outcomes are recorded separately from these implemented safeguards.
+
 ## Selected reliability and compatibility fixes
 
 | Improvement | Evidence |
 |---|---|
+| Preserve rotated OAuth tokens during startup and failed requests; serialize shared-client access | [Token persistence](https://github.com/girtsn/tado-x/commit/dc17949c8e87e5bbe4d13d01d62207ccd3309dbb), [serialization](https://github.com/girtsn/tado-x/commit/ae9a404056a1d111aad99e15593a35afafcb89b0) |
 | Managed panel updates its frontend assets without manual resource/YAML maintenance | [2026.11.17](../RELEASE_NOTES_2026.11.17.md) |
 | Panel loading registers before its dependencies, displays a retry state and prevents repeated version-reload loops | [2026.11.21](../RELEASE_NOTES_2026.11.21.md) |
 | Selected Home/Away/Auto mode is separate from the cloud's effective presence; unknown states remain unknown | [2026.11.25](../RELEASE_NOTES_2026.11.25.md) |
@@ -41,9 +53,28 @@ Standard Tado X controls do not require Vaillant. The existing household energy 
 
 These are changes in this maintained distribution. Where a feature did not exist in the original package, a later reliability fix is not a claim that the original package had that feature's defect. Release notes retain specific validation and live-verification limits.
 
+## Related authentication work
+
+Checked on 2026-12-08. Authentication reliability is an improvement included in this maintained fork; similar techniques exist in other integrations and upstream proposals.
+
+| Project / source | Verified overlap | Observed state |
+|---|---|---|
+| [Original standalone package](https://github.com/oliviertassinari/tado-x) | Original username/password-era implementation, before these fixes | Archived/read-only; default branch remains `9bfc0ac`, last pushed 2024-12-14 |
+| [Home Assistant Core PR #177970](https://github.com/home-assistant/core/pull/177970) | Preserve a rotated token in `finally` when a later coordinator update fails | Open/unmerged when checked; opened 2026-08-01, before this fork's October fixes. It does not add this fork's shared-client request wrapper |
+| [dannydraper/ha-tadox v0.2.0](https://github.com/dannydraper/ha-tadox/blob/v0.2.0/custom_components/tadox/api.py) | An asynchronous refresh lock and immediate persistence callback for rotated tokens | Verified in released v0.2.0 (2026-10-25); separate integration with domain `tadox` |
+| [rleatherb/ha-tado-x-enhanced v1.4.0](https://github.com/rleatherb/ha-tado-x-enhanced/blob/v1.4.0/custom_components/tado_x/api.py) | Serialized token renewal and a callback persisting updated credentials; retry/recovery handling | Verified in released v1.4.0 (2026-11-20); an independently maintained Exabird derivative with domain `tado_x` |
+| [exabird/ha-tado-x v1.8.11](https://github.com/exabird/ha-tado-x/blob/v1.8.11/custom_components/tado_x/api.py) | Persists refreshed credentials through a callback and provides reauthentication on invalid credentials | Verified in released v1.8.11 (2026-02-14); inspected API lacks the explicit token lock seen in Enhanced |
+| [ViktorRibchev/tado-x](https://github.com/ViktorRibchev/tado-x/tree/80a0910b7a2601c6206f3a58f912b153a3890098) | Contains this repository's `ae9a404` authentication commit and shared-wrapper implementation | Default head `80a0910` is descended from that commit; inherited work in a fork of this repository, not evidence of an independent implementation |
+
+The fork survey checked 24 other discovered default branches in the original standalone network, using pinned refs and relevant source blobs. Five coordinator blobs matched the earlier licensed OAuth implementation; one checked descendant contains this repository's additional hardening. The remaining surveyed branches retain the older file layout. Unmerged branches and every unrelated Tado integration were not exhaustively audited.
+
+Core PR #177970 and the released integrations are different delivery states. Core 2026.12.0's inspected coordinator still saves its token after the complete successful update sequence. Its config flow also rejects new Tado X setups; a Core authentication fix alone is not evidence of full Tado X support.
+
+The other integrations have different domains, entity models, feature sets and migration requirements. This source comparison does not establish a safe drop-in replacement. Shared approaches can inform focused improvements and tests while preserving the current installation's IDs, statistics and behavior.
+
 ## Contributing useful fixes upstream
 
-The current GitHub network root is `oliviertassinari/tado-x`. Comparisons and pull requests in that network can target that original directly; there is no need to merge through `gergodomotor/tado-x` first. Use the original repository as the base and your scoped branch as the head.
+The current GitHub network root is `oliviertassinari/tado-x`, which is archived/read-only when checked. Direct comparisons against it still work, but new upstream pull requests require that repository to be reopened. Contributions can instead target this maintained distribution or an active compatible project. An intermediate fork does not require an intermediate merge.
 
 The licensed Moritz implementation and Home Assistant Core belong to a different source/network lineage: the standalone package imported those files into its own history. To contribute to Core, start from current Core and port a focused, generic change with its required tests and dependency/API updates.
 
