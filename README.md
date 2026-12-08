@@ -1,6 +1,34 @@
 # tado X integration — Home Assistant fork
 
-Current source and published versions: [GitHub Releases](https://github.com/girtsn/tado-x/releases). Earlier version headings below are historical. See [development and release governance](docs/development.md); a merge/publication does not establish installation or live verification.
+This is the maintained **girtsn/tado-x** custom integration for **tado° X**, with fixes and features beyond the original 2024 standalone package. It remains an unofficial integration.
+
+[Latest release and downloads](https://github.com/girtsn/tado-x/releases/latest) · [Fixes and additions](docs/upstream-differences.md) · [Compare directly with the original package](https://github.com/oliviertassinari/tado-x/compare/master...girtsn:master) · [Validation](https://github.com/girtsn/tado-x/actions/workflows/validate.yml) · [Licence and source](docs/licensing.md)
+
+## What this maintained fork adds
+
+- **An integration-managed Heating dashboard** with Overview and Schedules, shared date selection, mobile navigation, versioned assets and visible loading/retry states. Normal use needs no dashboard YAML or resource registration.
+- **Tado X controls and schedules:** room schedule editing, home heating actions and restart-safe timed boost recovery, with supported hot-water and flow settings.
+- **Better diagnostics:** cloud connection/staleness indicators, selected versus effective Home/Away history, and physical-device temperature offset controls with readback.
+- **Optional heating analysis:** independent ambient-temperature references, Recorder-based comparisons, Vaillant/myPyllant energy analysis and one structured JSON export. These features are opt-in; room gas allocations are estimates, not physical room meters.
+- **Energy IQ history tools**, including response-format fixes and guarded meter-reading actions. Submission remains experimental; see the [current release notes](RELEASE_NOTES_2026.12.8.md) before using it.
+
+See the [comparison and fix index](docs/upstream-differences.md) for the release evidence, optional-feature boundaries and contribution routes. The optional household energy mode includes legacy radiator defaults that must be reviewed for another home; standard Tado X operation does not require Vaillant or those defaults.
+
+## Installation and updates
+
+The declared Home Assistant minimum is **2026.11.0**. In HACS, add `https://github.com/girtsn/tado-x` as a custom repository of type **Integration**, then install this maintained distribution. Existing users of this fork update through HACS and restart Home Assistant as required.
+
+The custom integration uses the `tado` domain. Keep existing config entries, entity IDs and Recorder history during upgrades; do not install competing custom implementations of that domain together. Switching from another custom distribution needs its migration guidance rather than deleting and recreating entities.
+
+## Upstream and collaboration
+
+The directly licensed Tado X implementation comes from [Moritz Schmidt's Home Assistant fork](https://github.com/Moritz-Schmidt/hass-core/tree/4675216d222f68dc56d46f8d64e9c90cbe376038/homeassistant/components/tado); [oliviertassinari/tado-x](https://github.com/oliviertassinari/tado-x) is the original standalone/HACS package in this GitHub fork network. Source and packaging credit are retained in [NOTICE](NOTICE).
+
+Contributors can compare this repository directly with the standalone original and propose focused fixes without routing them through each intermediate fork. For Home Assistant Core contributions, use a branch based on Core's current source and requirements. Start with [upstream differences and contribution guidance](docs/upstream-differences.md).
+
+## Historical release notes and detailed behavior
+
+The version headings below are historical. The [Releases page](https://github.com/girtsn/tado-x/releases) is authoritative for published versions; [development guidance](docs/development.md) covers validation and publication. A source change or release does not establish installation or live verification.
 
 ## v2026.12.2 — single JSON export with calibration and presence history
 
