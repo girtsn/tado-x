@@ -483,8 +483,8 @@ hour in a single batch. It does **not** change or recreate any original
 Vaillant Recorder statistics.
 
 
-This is the user's maintained **tado** custom integration fork, based on the
-[original tado OAuth device-flow implementation](https://github.com/karlbeecken/ha-core/tree/tado-oauth-deviceflow/homeassistant/components/tado).
+This is the user's maintained **tado** custom integration fork. It includes
+[OAuth device-flow work](https://github.com/karlbeecken/ha-core/tree/tado-oauth-deviceflow/homeassistant/components/tado); the inherited Tado X implementation's licensed origin is documented in [source provenance](docs/licensing.md).
 It keeps the core `tado` domain and existing HA config entries, entities and
 tokens. Compatible with **PyTado 0.18.15**, retaining the token-persistence
 fix used by earlier releases.
@@ -730,7 +730,8 @@ domestic-hot-water settings or boiler configuration**.
 
 ## Project lineage
 
-Original fork: [oliviertassinari/tado-x](https://github.com/oliviertassinari/tado-x),
-based on [karlbeecken's HA tado fork](https://github.com/karlbeecken/ha-core/tree/tado-oauth-deviceflow/homeassistant/components/tado).
+The inherited Tado X implementation matches [Moritz Schmidt's Apache-licensed Home Assistant fork](https://github.com/Moritz-Schmidt/hass-core/tree/4675216d222f68dc56d46f8d64e9c90cbe376038/homeassistant/components/tado). Historical HACS packaging passed through [oliviertassinari/tado-x](https://github.com/oliviertassinari/tado-x) and [gergodomotor/tado-x](https://github.com/gergodomotor/tado-x). Later OAuth device-flow work comes from [karlbeecken's licensed HA fork](https://github.com/karlbeecken/ha-core/tree/tado-oauth-deviceflow/homeassistant/components/tado).
+
+See [Apache License 2.0](LICENSE.md), [NOTICE](NOTICE) and the [pinned source comparison](docs/licensing.md). All sixteen inherited non-manifest files match the directly licensed origin; the intermediaries add packaging metadata rather than a separate runtime implementation.
 New schedule editor reuses the interaction patterns of
 [girtsn/tuya-local Vipera card](https://github.com/girtsn/tuya-local/blob/main/custom_components/tuya_local/www/vipera-schedule-card.js).
