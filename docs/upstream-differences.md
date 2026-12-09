@@ -9,7 +9,7 @@ The original standalone package is [oliviertassinari/tado-x at 9bfc0ac](https://
 At audited maintained commit [3cad7a8](https://github.com/girtsn/tado-x/commit/3cad7a8683c1f6a1655f4017ee6eaf1df5312f96), GitHub reports the original standalone commit as the merge base, 70 commits ahead and none behind. This count includes documentation and governance; it is not a count of bugs fixed.
 
 - [Pinned full comparison](https://github.com/girtsn/tado-x/compare/9bfc0ac00f92e50dd6636cdcc26f4da2729426c1...3cad7a8683c1f6a1655f4017ee6eaf1df5312f96)
-- [Live comparison directly against the original standalone package](https://github.com/oliviertassinari/tado-x/compare/master...girtsn:master)
+- [Original standalone snapshot compared with the current maintained branch](https://github.com/girtsn/tado-x/compare/9bfc0ac00f92e50dd6636cdcc26f4da2729426c1...master)
 - [Published releases](https://github.com/girtsn/tado-x/releases)
 - [Current automated validation](https://github.com/girtsn/tado-x/actions/workflows/validate.yml)
 
@@ -74,7 +74,7 @@ The other integrations have different domains, entity models, feature sets and m
 
 ## Contributing useful fixes upstream
 
-The current GitHub network root is `oliviertassinari/tado-x`, which is archived/read-only when checked. Direct comparisons against it still work, but new upstream pull requests require that repository to be reopened. Contributions can instead target this maintained distribution or an active compatible project. An intermediate fork does not require an intermediate merge.
+Since 9 December 2026, `girtsn/tado-x` is the root of its own GitHub fork network. The original standalone package, `oliviertassinari/tado-x`, is the historical source project and was archived/read-only when checked. Use the same-repository original-commit comparison above for this distribution's changes. New work for another project should start from that project's current branch and requirements; contributions to the original project additionally require it to be reopened. Contributions can target this maintained distribution or an active compatible project without routing through an intermediate packaging fork.
 
 The licensed Moritz implementation and Home Assistant Core belong to a different source/network lineage: the standalone package imported those files into its own history. To contribute to Core, start from current Core and port a focused, generic change with its required tests and dependency/API updates.
 
@@ -84,6 +84,8 @@ Changes for this maintained distribution can use a focused pull request here. Pu
 
 ## Repository association and visibility
 
-GitHub's displayed fork parent is metadata, not a runtime dependency or release source. This repository's publishers use its own exact validated default-branch source. The direct original/source links above remain useful regardless of that parent label.
+GitHub Support completed an extraction on 9 December 2026: `girtsn/tado-x` is now a standalone network root, with `ViktorRibchev/tado-x`, `roytjoo/tado-x` and `uvisgrinfelds/tado-x` still attached as child forks. The repository was not deleted or recreated. Its id and URL, the saved branch/tag refs and release/PR records, and enabled workflow identities/states were retained.
 
-GitHub [omits forks from ordinary repository search by default](https://docs.github.com/en/search-github/searching-on-github/searching-in-forks). Reparenting within the same network would still leave this repository a fork; becoming a standalone repository is a separate administration decision. [GitHub's detachment documentation](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/detaching-a-fork) warns about metadata loss and distinguishes support-assisted detachment/extraction. Preserve the existing URL, commit/tag history, releases, PRs and collaborators; do not recreate or rewrite the repository as a documentation cleanup.
+The HACS repository URL remains `https://github.com/girtsn/tado-x`. The existing v2026.12.8 source archive was downloaded after extraction and its integration files and HACS metadata matched the immutable release tree. This verifies the GitHub download path; it is not a claim that an update was tested inside a particular running Home Assistant installation. The metadata operation changes no integration domain, entity/statistic identity, configuration or historical measurements.
+
+This network change does not change source ancestry, licences or contributor credit. The original source links, [NOTICE](../NOTICE) and [licensing evidence](licensing.md) remain authoritative. Publishers continue to use this repository's own exact validated default-branch source; the original project is not a runtime dependency. Comparisons use the inherited original commit inside this repository, so they do not depend on two repositories remaining in the same GitHub fork network.
