@@ -1,56 +1,34 @@
-# tado X v2026.11.9 — real radiator ratings and correct per-room weights
+# tado X v2026.11.9 — catalogue radiator ratings and per-room weights
 
-This release corrects the equal-1kW assumptions in the room heating-gas
-allocation model, without changing tado cloud settings or Vaillant data.
+This historical release replaced equal-capacity assumptions in room gas-input
+allocation with catalogue EN442 rated outputs at 75/65/20°C (Delta-T50).
+Physical radiator identifiers are independent of Tado room IDs; one room can
+contain multiple physical radiators. Rated output is a reference weight,
+not measured delivered heat, gas consumption or valve position.
 
-## Confirmed physical inventory
+The release added:
 
-**R01–R11 are 11 physical radiators, not the 10 tado room IDs.**
+- Catalogue-derived defaults for existing capacity number entities, with saved
+  manual values retaining precedence and 0.001 kW resolution.
+- Read-only `tado.x_radiator_capacity_report`, explicit room assignment through
+  `tado.x_assign_radiator_room`, and dry-run-first `tado.x_apply_radiator_capacities`.
+- Conservative matching and valve-count checks, pausing allocation for unknown
+  capacities rather than inventing 1 kW defaults.
+- Separate `tado:x_radiator_weighted_gas_heating_v2_*` Recorder estimate IDs,
+  preserving earlier estimate series and original Vaillant source measurements.
 
-- 0fl: living 3993 W; entrance 1643 W; kitchen 2075 W; toilet 721 W
-- 1fl: yard bedroom 2424 W; street bedroom 2424 W; small bedroom 1449 W;
-  bathroom 1212 W
-- 2fl: attic bedroom **two radiators**, R09 + R10 = **6538 W**;
-  attic bathroom R11 = **3269 W**
-- Total **25,748 W nominal at EN442 75/65/20°C Delta-T50**.
+The household inventory previously reproduced here has been removed from the
+current documentation. Since v2026.12.9 it belongs to private configuration.
+See [the migration guide](docs/radiator_migration.md) **before upgrading** an
+installation that relies on the earlier embedded model. Older published tags
+and release assets remain unchanged.
 
-These are reference radiator heat outputs, *not measured gas consumption or
-valve positions*, and physical heat output varies with system water temperature.
-
-## Home Assistant improvements
-
-- Existing **Estimated radiator capacity** number entities now default to
-  exact catalogue-derived room totals (0.001 kW resolution) whenever the
-  tado room name matches a uniquely identifiable room and radiator count.
-- New read-only `tado.x_radiator_capacity_report` action shows each tado
-  room, physical radiator IDs, manufacturer type/dimensions, rated watts,
-  detected VA thermostat count, status and saved manual overrides.
-- New `tado.x_assign_radiator_room` action maps a *real tado room ID*
-  to a named radiator room (`attic_bedroom`, `attic_bathroom`, etc.) when
-  actual tado room names differ from the inventory.
-- New `tado.x_apply_radiator_capacities` action previews changes by default.
-  With `dry_run: false`, it stores matched rated outputs into local HA
-  options. Existing saved values are retained unless
-  `overwrite_existing: true` is provided.
-- A mismatched/missing mapping now pauses automatic gas allocation instead
-  of silently guessing 1 kW per radiator.
-- Gas allocation writes NEW `tado:x_radiator_weighted_gas_heating_v2_*`
-  Recorder statistic IDs; previous equal-weight estimate series are preserved
-  untouched and remain available for comparison.
-- No change to native tado DHW controls, flow optimisation or weekly schedules.
-
-## First check
-
-After updating the existing HACS integration and restarting Home Assistant:
+The read-only first check remains:
 
 ```yaml
 action: tado.x_radiator_capacity_report
 response_variable: radiator_report
 ```
 
-Confirm that **one tado room** maps to physical `R09` and `R10` together,
-with `capacity_kw: 6.538`, and that **another** maps to `R11` at
-`capacity_kw: 3.269`. Do not equate tado R2 with physical R02.
-
-For the complete table, safe assignment steps, and how to update local wattage
-number entities without affecting boiler settings, see README.md.
+Review your own mapping, totals and saved overrides. Migration does not require
+applying new capacities, changing equipment or rewriting historical data.

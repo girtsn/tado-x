@@ -9,6 +9,8 @@ from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from radiator_fixtures import definition, zones
+
 
 def fake_module(name, **members):
     existing=sys.modules.get(name)
@@ -66,6 +68,33 @@ class AllocationTests(unittest.TestCase):
         self.t0=(self.end-timedelta(hours=2)).timestamp()
         self.t1=(self.end-timedelta(hours=1)).timestamp()
         self.writes=[]
+
+    def test_private_inventory_reaches_allocation_with_override_precedence(self):
+        self.main.zones = zones()
+        self.main.config_entry.options = {
+            inventory.INVENTORY_OPTION: definition(),
+            "x_capacity_kw": {"1001": 2.75},
+        }
+        self.assertEqual(allocation._capacities(self.main),
+                         {"1001": 2.75, "1002": 1.5})
+
+    def test_missing_inventory_stops_before_recorder_reads_or_writes(self):
+        with (
+            patch.object(allocation, "_gas_statistic", return_value="mypyllant:heating"),
+            patch.object(allocation, "_room_sensor_ids",
+                         return_value={"101": "sensor.r1", "102": "sensor.r2"}),
+            patch.object(allocation, "_fetch", side_effect=AssertionError("Must not query Recorder")),
+            patch.object(allocation, "async_add_external_statistics",
+                         side_effect=AssertionError("Must not write statistics")),
+        ):
+            result = asyncio.run(allocation.allocate_recent(self.hass, self.main))
+        self.assertEqual(result["status"], "radiator_capacity_mapping_needs_review")
+        self.assertTrue(result["no_statistics_modified"])
+        self.assertTrue(all(row["capacity_kw"] is None for row in result["rooms"]))
+
+    def test_explicit_capacity_options_still_work_without_private_inventory(self):
+        self.main.config_entry.options = {"x_capacity_kw": {"101": 1.25, "102": 2.5}}
+        self.assertEqual(allocation._capacities(self.main), {"101": 1.25, "102": 2.5})
 
     def snapshots(self, room1_mean=25, room2_mean=75):
         return {

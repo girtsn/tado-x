@@ -20,7 +20,7 @@ The response separates **two causes** which previously looked identical:
 - `missing_or_invalid_room_demand`: one or more room statistics missing
   or outside 0–100%; the model conservatively assigns the **entire hour's
   gas input** to Unallocated, even if another room was heating.
-- `all_rooms_zero_demand`: all ten rooms had available 0% mean demand
+- `all_rooms_zero_demand`: all rooms had available 0% mean demand
   in that hour, yet Vaillant reports positive heating-gas input.
 
 It reports totals and counts per cause, missing sensor names, daily
@@ -39,9 +39,9 @@ Maintenance release for diagnosing gas allocation and correcting the custom Love
 
 - Corrects an **obsolete footer** in `tado-x-heating-energy-card.js`
   that still said room capacity defaults to 1 kW per radiator.
-- Clearly identifies the actual model: 11 installed physical radiators
-  in 10 tado heating rooms, rated nominal **25.748 kW** at EN442
-  75/65/20°C (Delta-T50).
+- Identifies the nominal EN442 75/65/20°C (Delta-T50) rating basis.
+  Installation-specific counts and outputs now live in private configuration;
+  see [the migration guide](docs/radiator_migration.md).
 - Explains that estimated per-room Vaillant heating-gas **input** is weighted
   by tado room heating demand and each room's aggregate rated radiator output,
   not actual measured heat delivered at a lower boiler flow temperature.

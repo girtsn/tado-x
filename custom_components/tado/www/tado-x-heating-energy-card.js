@@ -174,11 +174,11 @@ class TadoXHeatingEnergyCard extends HTMLElement {
       });card.append(timeline);
       card.append(this._el("p",periods[0].period+" to "+periods[periods.length-1].period,"muted"));
     }else{
-      card.append(this._el("p","No allocation history is available yet. The hourly job needs Vaillant Gas Heating statistics and Recorder history for all ten tado room demand sensors.","notice"));
+      card.append(this._el("p","No allocation history is available yet. The hourly job needs Vaillant Gas Heating statistics, configured radiator capacities and Recorder history for the room demand sensors.","notice"));
     }
     if(this._message)card.append(this._el("p",this._message,"notice"));
     if(this._busy)card.append(this._el("p","Updating…","muted"));
-    card.append(this._el("p","Estimated shares of Vaillant heating-gas INPUT, not measured heat delivered to each radiator. Allocation uses actual room heating demand weighted by the installed radiators' EN442 rated output at 75/65/20°C (11 radiators, 10 rooms, total 25.748 kW nominal). This rating is a reference capacity, not actual output at lower water temperatures. Unallocated represents gas input when demand data is missing or no room reports heating demand. Original Vaillant statistics remain unchanged.","muted"));
+    card.append(this._el("p","Estimated shares of Vaillant heating-gas INPUT, not measured heat delivered to each radiator. Allocation uses recorded room heating demand weighted by the installation's privately configured EN442 nominal capacities. Nominal capacity is a reference weight, not actual output at lower water temperatures. Unallocated represents gas input when demand data is missing or no room reports heating demand. Original Vaillant statistics remain unchanged.","muted"));
     root.append(card);
   }
 }

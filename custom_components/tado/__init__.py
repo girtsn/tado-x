@@ -41,6 +41,7 @@ from .tadox_ext import TadoXSettingsCoordinator
 from .heating_modes import HeatingModeManager
 from .heat_allocation import allocate_recent
 from .manifest_version import INTEGRATION_VERSION
+from .radiator_migration import async_import_private_inventory
 from .x_features import energy_enabled, restore_used_legacy_energy_option
 
 PLATFORMS = [
@@ -182,8 +183,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: TadoConfigEntry) -> bool
     entry.async_on_unload(coordinator.cancel_post_action_room_refresh)
 
     # Preserve the original household's existing Vaillant allocations on
-    # upgrade, without activating hard-coded radiator extras for other homes.
+    # upgrade, without activating household extras for other homes.
     await restore_used_legacy_energy_option(hass, entry, coordinator)
+
+    # Import the pre-upgrade local snapshot before capacity entities or hourly
+    # allocation start. All existing options and physical settings are retained.
+    coordinator.x_radiator_migration = await async_import_private_inventory(hass, entry)
 
     mobile_coordinator = TadoMobileDeviceUpdateCoordinator(hass, entry, tado, coordinator)
     await mobile_coordinator.async_config_entry_first_refresh()

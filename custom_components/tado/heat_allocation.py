@@ -24,7 +24,7 @@ from homeassistant.components.recorder.statistics import (
 from homeassistant.helpers import entity_registry as er
 from homeassistant.exceptions import HomeAssistantError
 
-from .radiator_inventory import radiator_capacity_report, require_valid_capacities
+from .radiator_inventory import INVENTORY_OPTION, radiator_capacity_report, require_valid_capacities
 
 _LOGGER = logging.getLogger(__name__)
 PREFIX = "tado:x_radiator_weighted_gas_heating_v2_"
@@ -70,7 +70,8 @@ def _capacities(main) -> dict[str, float]:
     """
     return require_valid_capacities(
         main.zones, main.config_entry.options.get("x_capacity_kw", {}),
-        main.config_entry.options.get("x_radiator_room_mapping", {})
+        main.config_entry.options.get("x_radiator_room_mapping", {}),
+        inventory=main.config_entry.options.get(INVENTORY_OPTION),
     )
 
 
@@ -187,6 +188,7 @@ async def allocate_recent(hass, main, *, days: int = 3, dry_run: bool = False) -
         report = radiator_capacity_report(
             main.zones, main.config_entry.options.get("x_capacity_kw", {}),
             main.config_entry.options.get("x_radiator_room_mapping", {}),
+            inventory=main.config_entry.options.get(INVENTORY_OPTION),
         )
         return {
             "status": "radiator_capacity_mapping_needs_review",
