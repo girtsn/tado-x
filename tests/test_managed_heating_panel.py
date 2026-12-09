@@ -126,8 +126,8 @@ class ManagedHeatingPanelTests(unittest.TestCase):
         self.assertIn('state: "on"', yaml)
         self.assertIn("custom:tado-x-heating-energy-card", yaml)
         self.assertEqual(yaml.count("title: Schedules"), 1)
-        self.assertNotIn("25.748", yaml)
-        self.assertNotIn("6538", yaml)
+        self.assertNotIn("rated_output_w", yaml)
+        self.assertNotIn("x_radiator_inventory", yaml)
 
     def test_no_yaml_automations_or_helpers_needed_for_boost_recovery(self):
         modes = (TADO / "heating_modes.py").read_text()

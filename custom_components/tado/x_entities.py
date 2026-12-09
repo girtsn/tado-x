@@ -12,7 +12,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
 from .tadox_ext import TadoXClient
 from .entity import TadoZoneEntity
-from .radiator_inventory import radiator_capacity_report
+from .radiator_inventory import INVENTORY_OPTION, radiator_capacity_report
 
 
 class TadoXSettingsEntity(CoordinatorEntity):
@@ -162,8 +162,8 @@ class TadoXAdaptedFlowSensor(TadoXSettingsEntity, SensorEntity):
 class TadoXRoomCapacityNumber(TadoZoneEntity, NumberEntity):
     """Installed EN442 radiator rated capacity (kW) per tado heating room.
 
-    Room totals are automatically derived from the verified physical radiator
-    inventory when a unique name match exists. A manual change persists in HA
+    Room totals are derived from this entry's private physical inventory when
+    a unique name match exists. A manual change persists in HA
     config entry options and overrides that room only.
     """
 
@@ -172,7 +172,7 @@ class TadoXRoomCapacityNumber(TadoZoneEntity, NumberEntity):
     _attr_native_unit_of_measurement = "kW"
     _attr_native_min_value = 0.05
     _attr_native_max_value = 15.0
-    _attr_native_step = 0.001  # exact 3.993 kW / 6.538 kW etc
+    _attr_native_step = 0.001  # Preserve watt-level nominal capacity precision.
     _attr_mode = NumberMode.BOX
 
     def __init__(self, main, zone):
@@ -187,6 +187,7 @@ class TadoXRoomCapacityNumber(TadoZoneEntity, NumberEntity):
             self.coordinator.zones,
             self.coordinator.config_entry.options.get("x_capacity_kw", {}),
             self.coordinator.config_entry.options.get("x_radiator_room_mapping", {}),
+            inventory=self.coordinator.config_entry.options.get(INVENTORY_OPTION),
         )
         return next(row for row in report["rooms"]
                     if str(row["room_id"]) == self._room_id)

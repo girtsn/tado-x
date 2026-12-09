@@ -22,7 +22,7 @@ from .heat_allocation import (
     reconciliation_report, detect_vaillant_hourly_start,
     configure_heating_allocation_cutoff,
 )
-from .radiator_inventory import radiator_capacity_report, GROUP_PHYSICAL_IDS
+from .radiator_inventory import INVENTORY_OPTION, inventory_group_ids, radiator_capacity_report
 from .room_override import room_override_report, observed_home_mode
 from .x_features import energy_enabled
 from .optimisation_helpers import REFERENCE_OPTION
@@ -551,10 +551,13 @@ def setup_services(
         async def x_radiator_capacities(call: ServiceCall) -> dict:
             """Show current tado room-to-physical-radiator mapping and rated W."""
             main = get_x_coordinator(call, energy=True)
-            return radiator_capacity_report(
+            report = radiator_capacity_report(
                 main.zones, main.config_entry.options.get("x_capacity_kw", {}),
                 main.config_entry.options.get("x_radiator_room_mapping", {}),
+                inventory=main.config_entry.options.get(INVENTORY_OPTION),
             )
+            report["migration"] = getattr(main, "x_radiator_migration", {})
+            return report
 
         async def x_apply_radiator_capacities(call: ServiceCall) -> dict:
             """Persist only safely matched nominal capacities; never write tado."""
@@ -562,6 +565,7 @@ def setup_services(
             report = radiator_capacity_report(
                 main.zones, main.config_entry.options.get("x_capacity_kw", {}),
                 main.config_entry.options.get("x_radiator_room_mapping", {}),
+                inventory=main.config_entry.options.get(INVENTORY_OPTION),
             )
             entry = main.config_entry
             values = dict(entry.options.get("x_capacity_kw", {}))
@@ -618,7 +622,9 @@ def setup_services(
             if room_id not in {str(z["id"]) for z in main.zones}:
                 raise ServiceValidationError("Unknown tado room_id; call tado.x_list_rooms")
             requested = call.data["physical_room"]
-            if requested != "auto" and requested not in GROUP_PHYSICAL_IDS:
+            if requested != "auto" and requested not in inventory_group_ids(
+                main.config_entry.options.get(INVENTORY_OPTION)
+            ):
                 raise ServiceValidationError("Unknown physical radiator room")
             current = dict(main.config_entry.options.get("x_radiator_room_mapping", {}))
             if requested == "auto":
@@ -638,7 +644,9 @@ def setup_services(
                 "status": "mapped_locally",
                 "tado_room_id": int(room_id),
                 "physical_room": requested,
-                "radiator_ids": GROUP_PHYSICAL_IDS.get(requested, []),
+                "radiator_ids": [] if requested == "auto" else list(
+                    main.config_entry.options[INVENTORY_OPTION]["room_groups"][requested]["radiator_ids"]
+                ),
                 "boiler_settings_changed": False,
                 "tado_settings_changed": False,
             }
@@ -648,6 +656,6 @@ def setup_services(
             schema=vol.Schema({
                 **home,
                 vol.Required("room_id"): vol.All(vol.Coerce(int), vol.Range(min=1)),
-                vol.Required("physical_room"): vol.In(["auto", *GROUP_PHYSICAL_IDS]),
+                vol.Required("physical_room"): str,
             }), supports_response=SupportsResponse.OPTIONAL,
         )

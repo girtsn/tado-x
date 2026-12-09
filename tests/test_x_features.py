@@ -58,7 +58,7 @@ class OptInTests(unittest.TestCase):
     def test_legacy_household_already_used_room_stats_remains_enabled(self):
         entry = SimpleNamespace(options={
             "fallback": "TADO_DEFAULT",
-            "x_capacity_kw": {"2": 3.993},
+            "x_capacity_kw": {"2": 1.275},
             "x_household_energy": False,
             "x_legacy_energy_probe": True,
         })
@@ -74,7 +74,7 @@ class OptInTests(unittest.TestCase):
         self.assertTrue(enabled)
         self.assertTrue(features.energy_enabled(entry))
         self.assertFalse(entry.options["x_legacy_energy_probe"])
-        self.assertEqual(entry.options["x_capacity_kw"]["2"], 3.993)
+        self.assertEqual(entry.options["x_capacity_kw"]["2"], 1.275)
 
     def test_unrelated_existing_home_not_auto_enabled(self):
         entry = SimpleNamespace(options={

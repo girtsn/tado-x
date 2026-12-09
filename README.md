@@ -17,11 +17,13 @@ Since 9 December 2026, this repository is the root of its own GitHub fork networ
 - **Optional heating analysis:** independent ambient-temperature references, Recorder-based comparisons, Vaillant/myPyllant energy analysis and one structured JSON export. These features are opt-in; room gas allocations are estimates, not physical room meters.
 - **Energy IQ history tools**, including response-format fixes and guarded meter-reading actions. Submission remains experimental; see the [current release notes](RELEASE_NOTES_2026.12.8.md) before using it.
 
-See the [comparison and fix index](docs/upstream-differences.md) for the release evidence, optional-feature boundaries and contribution routes. The optional household energy mode includes legacy radiator defaults that must be reviewed for another home; standard Tado X operation does not require Vaillant or those defaults.
+See the [comparison and fix index](docs/upstream-differences.md) for the release evidence, optional-feature boundaries and contribution routes. The optional household energy mode uses a privately configured radiator inventory or explicit room capacities. Standard Tado X operation does not require Vaillant or a radiator inventory.
 
 ## Installation and updates
 
 The declared Home Assistant minimum is **2026.11.0**. In HACS, add `https://github.com/girtsn/tado-x` as a custom repository of type **Integration**, then install this maintained distribution. Existing users of this fork update through HACS and restart Home Assistant as required.
+
+**Upgrading from 2026.12.8 or earlier with radiator-weighted gas allocation:** preserve the installed radiator inventory locally **before** HACS replaces the files. Follow the [private inventory migration](docs/radiator_migration.md); the new version imports the saved inventory automatically and keeps existing overrides. Ordinary Tado controls do not need this step.
 
 The custom integration uses the `tado` domain. Keep existing config entries, entity IDs and Recorder history during upgrades; do not install competing custom implementations of that domain together. Switching from another custom distribution needs its migration guidance rather than deleting and recreating entities.
 
@@ -197,9 +199,10 @@ optional Vaillant consumption section only when the integration's read-only
 household energy status sensor reports `on`. The managed `tado X Heating`
 sidebar panel avoids needing this YAML at all.
 
-The optional consumption card and included hardcoded radiator data remain
-visible in this public source repository; opting out prevents their runtime
-use, not access to the source code.
+At the time of this historical release, the optional mode included an
+installation-specific radiator model. Since v2026.12.9, the current source
+uses private configuration instead; see the [migration guide](docs/radiator_migration.md).
+Older Git history and published versions retain their original contents.
 
 The built-in dashboard cards have not changed in this release; previous
 registered JavaScript resources still work without cache busting.
@@ -208,12 +211,12 @@ registered JavaScript resources still work without cache busting.
 
 ## v2026.11.14 — live tado X schedule-mode detection
 
-The **Heating home mode** sensor and Overview indicator now use the ten actual
+The **Heating home mode** sensor and Overview indicator now use the actual
 tado X room states, not only the last button pressed in Home Assistant:
 
-- **Following Schedules** when all ten rooms report Smart Schedule
+- **Following Schedules** when all rooms report Smart Schedule
 - **Manual Override (N)** when one or more rooms have an active manual setting
-- **Heating Off** when all ten rooms report manual Off
+- **Heating Off** when all rooms report manual Off
 - **Room state incomplete** if any room's status is unavailable
 - **Eco / Top Boost** with the stored 30-minute recovery countdown when a
   Home Assistant boost is pending and the room states confirm manual control.
@@ -226,7 +229,7 @@ setpoints.
 
 A separate **Heating schedule control** sensor is available for each tado
 room, showing **Smart Schedule / Manual Override / Unknown**. These are
-room-level indicators: the two radiator valves in the attic bedroom share a
+room-level indicators: multiple radiator valves in one room share a
 single room control state. It uses only the normal 5-minute room poll.
 
 A new read-only Developer Tools action reports everything:
@@ -361,121 +364,73 @@ local time. For zero-demand hours, adjacent-hour activity is reported to
 help investigate timing differences. No historical statistics, radiator
 ratings or tado/Vaillant settings are modified.
 
-The consumption card footer now correctly states **11 radiators, 10 rooms,
-25.748 kW at EN442 75/65/20°C**, rather than the obsolete 1 kW-per-valve
-default.
+The consumption card explains that allocation uses room demand and nominal
+EN442 radiator outputs rather than a guessed wattage per valve. The current
+card refers to private configuration and does not embed household totals.
 
+## v2026.11.10 — conservative radiator-room aliases
 
-## v2026.11.10 — all 10 actual tado room names now match automatically
+This historical release added exact room-name aliases while preserving manual
+capacity overrides, physical radiator groups and real Tado room identifiers.
+These mappings now belong to each installation's private inventory. Older
+published versions remain unchanged.
 
-The live `tado.x_radiator_capacity_report` identified four additional exact
-name variants: `1fl bedroom streetside` (tado 7 → physical R06, 2.424 kW),
-`1fl bedroom yardside` (tado 8 → R05, 2.424 kW), `1fl bedroom small`
-(tado 9 → R07, 1.449 kW), and `0fl hallway` (tado 5 → R02, 1.643 kW).
-These are now supported as built-in aliases.
+## v2026.11.9 — catalogue-rated radiator weights
 
-After updating and restarting, the radiator report should show **10 matched
-tado rooms and 25,748 W nominal total**, with the attic bedroom's two
-physical radiators R09 and R10 combined at 6.538 kW. Existing manual
-capacity overrides are preserved unless `tado.x_apply_radiator_capacities`
-is run with `overwrite_existing: true`. This update changes **no tado or
-Vaillant device setting**.
+This release replaced equal-capacity assumptions with catalogue EN442 rated
+outputs at **75/65/20°C (Delta-T50)**. Physical radiator identifiers and Tado
+room IDs are separate; a room can contain multiple physical radiators.
 
+The current version reads the model from private config-entry options. Use
+[the migration guide](docs/radiator_migration.md) before upgrading an existing
+installation that relies on the earlier embedded model.
 
-## v2026.11.9 — real radiator inventory, not one kilowatt per thermostat
+### Inspect mapping and effective weights
 
-This update replaces the earlier nominal **1 kW per tado radiator thermostat**
-default with capacity weights from the installed radiator specifications,
-using catalogue EN442 rated outputs at **75/65/20°C (Delta-T50)**.
-The physical radiator IDs **R01–R11** are NOT tado room IDs **R1–R10**.
-The two radiator thermostats in one tado room correspond to the **attic
-bedroom's R09 and R10**, not physical radiator R02.
-
-| Physical radiator | Floor, room | Series, type, H×L | Nominal output |
-| --- | --- | --- | ---: |
-| R01 | 0fl Living room | Uni.8 T33, 300×3000 mm | 3993 W |
-| R02 | 0fl Entrance hallway | Uni.8 T33, 900×500 mm | 1643 W |
-| R03 | 0fl Kitchen | Uni.8 T33, 500×1000 mm | 2075 W |
-| R04 | 0fl Toilet | Uni.8 SP-08 T21, 900×400 mm | 721 W |
-| R05 | 1fl Yard-side bedroom | Compact 4 T33, 500×1200 mm | 2424 W |
-| R06 | 1fl Street-side bedroom | Compact 4 T33, 500×1200 mm | 2424 W |
-| R07 | 1fl Small bedroom | Compact 4 T22, 500×1000 mm | 1449 W |
-| R08 | 1fl Bathroom | Compact 4 T33, 500×600 mm | 1212 W |
-| R09 | 2fl Attic bedroom, radiator 1 | Uni.8 SP-08 T33, 700×1200 mm | 3269 W |
-| R10 | 2fl Attic bedroom, radiator 2 | Uni.8 SP-08 T33, 700×1200 mm | 3269 W |
-| R11 | 2fl Attic bathroom | Uni.8 SP-08 T33, 700×1200 mm | 3269 W |
-| **Total** | **10 rooms, 11 radiators** | | **25748 W** |
-
-**Resulting attic bedroom room weight:** R09 + R10 = **6.538 kW**.
-R11's **3.269 kW** belongs to the separate attic bathroom.
-
-### Inspect the live room mapping before modifying weights
-
-Run this in **Developer Tools → Actions**:
+Run in **Developer Tools → Actions**:
 
 ```yaml
 action: tado.x_radiator_capacity_report
 response_variable: radiator_report
 ```
 
-It reports real tado room IDs and names, the physical Rxx radiators proposed
-for each, the nominal EN442 W, detected valve count, any existing HA
-number-entity override and any mismatch. Mapping uses conservative exact
-name aliases; it does **not** assume physical R02 corresponds to tado R2.
+The report shows Tado room IDs/names, physical radiator metadata, matched
+nominal output, detected valve counts, existing manual overrides, available
+private group IDs and any ambiguity. Matching remains conservative: it never
+equates a physical radiator identifier with a Tado room ID.
 
-If a room is not matched, obtain the real tado room IDs using
-`tado.x_list_rooms`, then explicitly map it. Example (replace **999**
-with the actual tado room ID returned by Home Assistant):
+If a room needs an explicit assignment, obtain its real ID with
+`tado.x_list_rooms` and a group ID from the capacity report. A synthetic example:
 
 ```yaml
 action: tado.x_assign_radiator_room
 data:
   room_id: 999
-  physical_room: attic_bedroom
+  physical_room: sample_alpha
 ```
 
-Available physical-room groups are:
-`living`, `entrance`, `kitchen`, `toilet`, `yard_bedroom`,
-`street_bedroom`, `small_bedroom`, `bathroom_1fl`,
-`attic_bedroom`, `attic_bathroom`.
-Set `physical_room: auto` to remove a manual assignment.
-A group can only be explicitly assigned once.
+Replace both values with those reported by your installation. Set
+`physical_room: auto` to remove a manual assignment. A group can only be
+explicitly assigned once. Existing **Estimated radiator capacity** number
+entities retain their IDs and saved values, at 0.001 kW resolution.
 
-Matched rooms immediately show their nominal power on the existing
-**Estimated radiator capacity** `number` entities (precision 0.001 kW =
-1 watt). Existing manually saved number-entity values continue to override
-automatic defaults.
-
-Use the following action to **preview** the values that would be stored
-locally, without making any change:
-
-```yaml
-action: tado.x_apply_radiator_capacities
-data:
-  dry_run: true
-  overwrite_existing: true
-response_variable: planned_wattages
-```
-
-When the mapping and watts are correct, change `dry_run` to `false` to
-persist the rated output for mapped rooms. `overwrite_existing: false`
-(default) preserves any previously set manual wattage; use `true` to
-replace legacy 1 kW manual values with the catalogue output. This updates
-**only Home Assistant's room weights**, not radiator valves, tado schedules,
-boiler setpoints or Vaillant measured statistics.
+`tado.x_apply_radiator_capacities` previews by default (`dry_run: true`).
+Keeping `overwrite_existing: false` preserves saved capacity overrides.
+Running this action with writes is **unnecessary for the privacy migration**;
+the imported inventory provides the same defaults and existing overrides win.
+Capacity changes affect the local allocation model, never valve, schedule or
+boiler controls. Record actual capacity changes and their effective dates
+separately from copying an unchanged inventory.
 
 ### Allocation data compatibility
 
-To avoid mixing the original equal-capacity model with the new rated-output
-model, new gas-input estimates are published to separate
-`tado:x_radiator_weighted_gas_heating_v2_*` statistic IDs.
-Old `tado:x_estimated_gas_heating_*` values are **not deleted or rewritten**.
-The custom consumption card now reads the v2 series and will build its own
-history from hours where rated output and room demand are available.
-If rooms cannot be mapped without ambiguity, estimation pauses and the
-capacity report explains why. Don't rely on these allocated kWh for billing:
-the kW ratings are standard-test output, not measured delivered radiator
-heat, and heating-demand % is not physical valve travel.
+This historical release introduced separate
+`tado:x_radiator_weighted_gas_heating_v2_*` statistic IDs. The privacy migration
+keeps those IDs and the allocation formula unchanged. Original
+`tado:x_estimated_gas_heating_*` values and Vaillant measurements are retained.
+If a room has neither a valid mapping nor an explicit positive capacity,
+estimation pauses instead of guessing. These kWh are modelled shares of gas
+input; nominal radiator output is not measured heat or a billing meter.
 
 
 ## New in 2026.11.8 — permanent settings history
@@ -539,10 +494,10 @@ When this integration loads, it adds home-level entities:
 - **Switch: Automatic flow temperature adaptation** (previous read: enabled).
 - **Sensor: Optimised heating flow limit** (previous read: 49°C) — a
   **tado-calculated limit, NOT measured boiler flow temperature**.
-- **Number per heating room: Estimated radiator capacity (kW)** — initially
-  assumed at 1 kW per radiator valve (R2 has two). Edit after determining the
-  installed radiator sizes. This weight affects NEW estimated allocations,
-  not the real boiler or radiator configuration.
+- **Number per heating room: Estimated radiator capacity (kW)** — reads the private
+  inventory default or the existing manual override. Missing capacities stay
+  unset; no 1 kW default is invented. This configures estimated gas allocation,
+  not the real boiler or radiator.
 
 DHW and optimisation configuration are updated at most once every **30 minutes**
 plus explicit writes. Room heating sensors still use the existing
@@ -595,8 +550,8 @@ For each completed hour it reads:
 - Recorder's hourly heating-demand MEAN for each tado room (the
   existing `sensor.*_heating` entity; it is a room demand, not a TRV valve
   position).
-- Optional rated radiator capacity per room. Default is 1 kW per detected
-  VA-family radiator thermostat, not a hardware measurement.
+- Rated radiator capacity per room from private inventory or explicit options.
+  Missing capacities require review; these are configuration values, not measurements.
 
 Allocation formula per interval:
 
@@ -659,7 +614,7 @@ data:
 
 This explicitly scoped operation first validates every retained Vaillant
 hour. It then permanently deletes only the **11 derived Tado X v2 room-gas
-allocation statistics** (10 rooms and Unallocated) prior to the cutoff using
+allocation statistics** (rooms and Unallocated) prior to the cutoff using
 Home Assistant's supported range-based Recorder cleanup. It also rewrites
 the entire retained Tado v2 hourly allocation and cumulative sums with a
 zero baseline, waits for queued writes to commit, verifies rebuilt first and
