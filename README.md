@@ -1,8 +1,8 @@
 # tado X integration for Home Assistant
 
-This is an independently maintained fork of the original [**oliviertassinari/tado-x**](https://github.com/oliviertassinari/tado-x) standalone/HACS package for **tado° X**. The **girtsn/tado-x** distribution adds the fixes and features described below and remains unofficial.
+This is an unofficial, independently maintained integration for **tado° X**, based on **[Moritz Schmidt's Tado X implementation](https://github.com/Moritz-Schmidt/hass-core/tree/4675216d222f68dc56d46f8d64e9c90cbe376038/homeassistant/components/tado)**, which builds on Home Assistant's Tado integration. The **girtsn/tado-x** distribution adds the fixes and features described below.
 
-This repository was originally forked through [**gergodomotor/tado-x**](https://github.com/gergodomotor/tado-x). The inherited implementation comes from **Home Assistant Core and [Moritz Schmidt's Tado X work](https://github.com/Moritz-Schmidt/hass-core/tree/4675216d222f68dc56d46f8d64e9c90cbe376038/homeassistant/components/tado)**. [NOTICE](NOTICE) and the [licensing record](docs/licensing.md) retain the source, packaging and contributor credit.
+The inherited standalone package's **sixteen implementation/data files match Moritz's Apache-2.0-licensed source byte for byte**; see the [verified source comparison](docs/licensing.md#verified-implementation-origin). [Olivier Tassinari](https://github.com/oliviertassinari/tado-x) packaged that implementation for standalone/HACS use, and this repository was originally forked through [gergodomotor/tado-x](https://github.com/gergodomotor/tado-x). [NOTICE](NOTICE) retains the source, packaging and contributor credit.
 
 Since 9 December 2026, this repository is the root of its own GitHub fork network following a Support-assisted extraction, with its three existing child forks retained. The HACS repository URL is unchanged.
 
