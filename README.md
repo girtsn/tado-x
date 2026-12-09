@@ -1,10 +1,12 @@
-# tado X integration — Home Assistant fork
+# tado X integration for Home Assistant
 
 This is the maintained **girtsn/tado-x** custom integration for **tado° X**, with fixes and features beyond the original 2024 standalone package. It remains an unofficial integration.
 
-[Latest release and downloads](https://github.com/girtsn/tado-x/releases/latest) · [Fixes and additions](docs/upstream-differences.md) · [Compare directly with the original package](https://github.com/oliviertassinari/tado-x/compare/master...girtsn:master) · [Validation](https://github.com/girtsn/tado-x/actions/workflows/validate.yml) · [Licence and source](docs/licensing.md)
+Since 9 December 2026, this repository is the root of its own GitHub fork network following a Support-assisted extraction, with its three existing child forks retained. The HACS repository URL is unchanged. Original source and contributor attribution remain in [NOTICE](NOTICE) and the [licensing record](docs/licensing.md).
 
-## What this maintained fork adds
+[Latest release and downloads](https://github.com/girtsn/tado-x/releases/latest) · [Fixes and additions](docs/upstream-differences.md) · [Compare directly with the original package](https://github.com/girtsn/tado-x/compare/9bfc0ac00f92e50dd6636cdcc26f4da2729426c1...master) · [Validation](https://github.com/girtsn/tado-x/actions/workflows/validate.yml) · [Licence and source](docs/licensing.md)
+
+## What this maintained integration adds
 
 - **More reliable authentication:** OAuth device-code sign-in, protection against losing rotated refresh tokens during startup or failed data updates, and serialised API access. [Authentication fixes](docs/upstream-differences.md#authentication-and-session-reliability).
 - **An integration-managed Heating dashboard** with Overview and Schedules, shared date selection, mobile navigation, versioned assets and visible loading/retry states. Normal use needs no dashboard YAML or resource registration.
@@ -23,7 +25,7 @@ The custom integration uses the `tado` domain. Keep existing config entries, ent
 
 ## Upstream and collaboration
 
-The directly licensed Tado X implementation comes from [Moritz Schmidt's Home Assistant fork](https://github.com/Moritz-Schmidt/hass-core/tree/4675216d222f68dc56d46f8d64e9c90cbe376038/homeassistant/components/tado); [oliviertassinari/tado-x](https://github.com/oliviertassinari/tado-x) is the original standalone/HACS package in this GitHub fork network. Source and packaging credit are retained in [NOTICE](NOTICE).
+The directly licensed Tado X implementation comes from [Moritz Schmidt's Home Assistant fork](https://github.com/Moritz-Schmidt/hass-core/tree/4675216d222f68dc56d46f8d64e9c90cbe376038/homeassistant/components/tado); [oliviertassinari/tado-x](https://github.com/oliviertassinari/tado-x) is the original standalone/HACS package from which this distribution descends. Source and packaging credit are retained in [NOTICE](NOTICE).
 
 The original standalone repository is currently archived and read-only. Direct comparisons remain available for history; contributions can target this maintained distribution or an active compatible upstream. Similar authentication fixes exist in other projects and an upstream Core proposal. For Home Assistant Core contributions, use a branch based on Core's current source and requirements. See [related work and contribution guidance](docs/upstream-differences.md).
 
