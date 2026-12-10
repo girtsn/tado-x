@@ -22,4 +22,37 @@ Documentation/tests/workflow-only improvements with identical installable conten
 
 ## Audit follow-up
 
+### Actual Core registry qualification
+
+The existing publisher-triggering validation now requires `Registry Core
+(2026.11.0)` and `Registry Core (2026.12.1)` in addition to the complete offline
+and frontend suite. These use the official, exactly matched
+`pytest-homeassistant` package on Python 3.14.2 and execute the candidate's real
+discovery helper against actual Core area/device/entity registries and states.
+No private hub checkout, credential, provider request or household fixture is
+needed. Offline unittests and actual-Core pytest run in separate processes;
+`tests/ha` deliberately has no package initializer so the offline runner does
+not import pytest or replace its stubs with a partial HA installation.
+
+The six cases exercise inherited device Areas, entity overrides, normal poll
+cache invalidation, scoped identifier/physical-device lookup, missing/removed
+devices, unavailable readings, shared-Area ambiguity and appliance/derived-value
+exclusion. Discovery preserves registered IDs and another config entry's device
+ownership. Environment assertions reject a different Core/fixture version, and
+qualification rejects empty, skipped or xfail results. Core/dependency warnings
+remain visible.
+
+```sh
+uv venv --python 3.14.2 .venv
+uv pip install --python .venv/bin/python pytest-homeassistant==2026.11.0
+TEST_HA_VERSION=2026.11.0 .venv/bin/python -m pytest
+```
+
+Use a separate environment with the matched package for 2026.12.1. These are
+real registry/API tests, not complete Tado setup/unload, OAuth, cold HA restart,
+Recorder, hardware or household acceptance. Those remain explicit lifecycle
+follow-ups. This test/workflow change leaves the installable subtree, HACS
+metadata and published application tag unchanged; governance records its
+qualification without manufacturing an integration upgrade.
+
 2026-12-08 governance: coordination/release safeguards only, unless a separately noted metadata candidate is present. Existing source fixtures/lifecycle coverage and repository licence/topics/Issues status must be assessed honestly; do not mask new validation failures or invent upstream licences. Current exact validation workflows remain authoritative. Four forks have Issues disabled; use central issue #3 for administration follow-up. Missing live evidence remains explicitly unknown.
