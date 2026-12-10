@@ -42,8 +42,11 @@ ownership. Environment assertions reject a different Core/fixture version, and
 qualification rejects empty, skipped or xfail results. Core/dependency warnings
 remain visible.
 
+CI uses uv's exact managed Python interpreter so qualification does not depend
+on the availability of an older patch build for the current runner OS image.
+
 ```sh
-uv venv --python 3.14.2 .venv
+uv venv --managed-python --python 3.14.2 .venv
 uv pip install --python .venv/bin/python pytest-homeassistant==2026.11.0
 TEST_HA_VERSION=2026.11.0 .venv/bin/python -m pytest
 ```
