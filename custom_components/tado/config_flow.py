@@ -109,8 +109,8 @@ class TadoConfigFlow(ConfigFlow, domain=DOMAIN):
 
         tado_device_url = self.tado.device_verification_url()
         user_code = URL(tado_device_url).query["user_code"]
-        _LOGGER.debug("tado_device_url: %s Code: %s", tado_device_url, user_code)
-        
+        # Authorization details belong in the sign-in form, never in logs.
+
         return self.async_show_progress(
             step_id="user",
             progress_action="wait_for_device",
