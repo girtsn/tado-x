@@ -46,7 +46,7 @@ class ManagedHeatingPanelTests(unittest.TestCase):
     def test_sidebar_module_loading_is_nonblocking_and_recoverable(self):
         panel = (TADO / "www" / "tado-x-managed-panel.js").read_text()
         self.assertNotIn('const {xhPresetRange}=await import(', panel)
-        self.assertIn('let xhPresetRange=null', panel)
+        self.assertIn('let xhDatePicker=null', panel)
         self.assertIn('this._ensureAssets();', panel)
         self.assertIn('this._assetsReady', panel)
         self.assertIn('Retry loading', panel)
