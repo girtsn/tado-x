@@ -56,7 +56,7 @@ class AreaDiscoveryTests(unittest.TestCase):
         states["sensor.derived_tado"] = state(20,tado_home_id="123")
         states["sensor.humidity"] = NS(attributes={"device_class":"humidity"})
         states["sensor.unavailable"] = state("unavailable")
-        self.assertEqual(mod.automatic_candidates(entities,devices,states),
+        self.assertEqual(mod.automatic_candidates(entities,devices.get,states),
                          {"a":["sensor.inherited","sensor.unavailable"],"b":["sensor.override"]})
 
     def test_median_spread_and_stale(self):
@@ -77,7 +77,7 @@ class AreaDiscoveryTests(unittest.TestCase):
                     entry("sensor.internal_temperature", area="a"), entry("sensor.room_temperature_maximum", area="a")]
         states = {e.entity_id: state(20) for e in entities}
         rejected = {}
-        self.assertEqual(mod.automatic_candidates(entities, devices, states, rejected=rejected),
+        self.assertEqual(mod.automatic_candidates(entities, devices.get, states, rejected=rejected),
                          {"a": ["sensor.ambient"]})
         self.assertEqual(set(rejected["a"]), {"sensor.heater", "sensor.internal_temperature", "sensor.room_temperature_maximum"})
         report = mod.reference_report({"excluded": ["sensor.ambient"]}, ["sensor.ambient"], states, NOW)
@@ -107,8 +107,15 @@ class AreaDiscoveryTests(unittest.TestCase):
         # Exercise real discovery with fake HA registries, not a live HA server.
         areas={"a":NS(id="a",name="Kitchen"),"b":NS(id="b",name="Living")}
         room_devices={"7_1":NS(area_id="a"),"7_2":NS(area_id="a")}
-        device_registry=NS(devices={"d":NS(area_id="a")},
-            async_get_device=lambda identifiers:room_devices.get(next(iter(identifiers))[1]))
+        def get_room_device(identifier, entry_id):
+            self.assertEqual(entry_id, "tado-config-entry")
+            self.assertEqual(identifier[0], "tado")
+            return room_devices.get(identifier[1])
+
+        device_registry = NS(
+            async_get={"d": NS(area_id="a")}.get,
+            async_get_device_by_identifier=get_room_device,
+        )
         entries={"sensor.a":entry("sensor.a",device="d")}
         entity_registry=NS(entities=entries,async_get_entity_id=lambda *args:None,async_get=lambda *args:None)
         modules={}
@@ -120,7 +127,7 @@ class AreaDiscoveryTests(unittest.TestCase):
             setattr(helpers,name,module);modules[module.__name__]=module
         from unittest.mock import patch
         main=NS(home_id=7,zones=[{"id":1,"type":"HEATING","name":"Kitchen"},{"id":2,"type":"HEATING","name":"Living"}],
-                config_entry=NS(options={}),last_successful_update=1)
+                config_entry=NS(entry_id="tado-config-entry", options={}),last_successful_update=1)
         hass=NS(states={"sensor.a":state(20),"sensor.b":state(24)})
         with patch.dict(sys.modules,modules):
             discovery=mod.AreaReferenceDiscovery(hass,main)
