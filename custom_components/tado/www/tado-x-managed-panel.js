@@ -11,7 +11,7 @@ const XH_SCOPED_VERSION=(new URL(import.meta.url).searchParams.get("v")||"dev").
 const xhTag=name=>name+"-v"+XH_SCOPED_VERSION;
 
 // Register the panel synchronously: asynchronous assets must never blank the sidebar.
-let xhPresetRange=null;
+let xhDatePicker=null;
 
 class TadoXManagedHeatingPanel extends HTMLElement {
   constructor(){
@@ -25,6 +25,9 @@ class TadoXManagedHeatingPanel extends HTMLElement {
     this._lastEnergy=null;
     this._initialized=false;
     this._dateRange=null;
+    this._dateScope=null;
+    this._dateProfile=null;
+    this._dateSelection=null;
     this._assetsReady=false;
     this._assetsError="";
     this._assetPromise=null;
@@ -33,15 +36,15 @@ class TadoXManagedHeatingPanel extends HTMLElement {
   }
   set hass(value){
     this._hass=value;
-    if(this._picker?.isConnected)this._picker.hass=value;
     if(!this._assetsReady){
       this._ensureAssets();
       this._render();
       return;
     }
-    if(!this._initialized && value){
+    if(value&&(this._syncDateRange()||!this._initialized)){
       this._render();
     }else{
+      if(this._picker?.isConnected)this._picker.hass=value;
       const enabled=this._energyEnabled();
       if(enabled!==this._lastEnergy){
         this._render();
@@ -87,10 +90,9 @@ class TadoXManagedHeatingPanel extends HTMLElement {
         import("./x-heating-energy-card.js?v="+version+retry),
         import("./x-room-diagnostics-card.js?v="+version+retry),
       ]);
-      xhPresetRange=picker.xhPresetRange;
-      if(typeof xhPresetRange!=="function")
-        throw new Error("Date picker did not export xhPresetRange");
-      this._dateRange??=xhPresetRange("week",new Date(),this._hass);
+      if(typeof picker.xhRestoreRange!=="function")
+        throw new Error("Date picker did not export xhRestoreRange");
+      xhDatePicker=picker;
       this._assetsReady=true;
     })().catch(err=>{
       this._assetsError="Could not load Heating dashboard modules (version "+
@@ -99,6 +101,38 @@ class TadoXManagedHeatingPanel extends HTMLElement {
       this._assetPromise=null;
       if(this.isConnected&&this._hass)this._render();
     });
+  }
+  _syncDateRange(){
+    const user=this._hass.user?.id;
+    const entry=this._panel?.config?.config_entry;
+    // localStorage is origin-scoped. Keep selections separate by account and Tado entry.
+    const scope=user&&entry?"tado-x.heating.date-range.v1:"+JSON.stringify([user,entry]):null;
+    const profile=JSON.stringify([xhDatePicker.xhZone(this._hass),
+      xhDatePicker.xhFirstWeekday(this._hass)]);
+    if(scope!==this._dateScope){
+      this._dateScope=scope;
+      this._dateSelection=null;
+      if(scope){
+        try{this._dateSelection=JSON.parse(localStorage.getItem(scope));}
+        catch(_){ /* Storage may be disabled or contain an obsolete value. */ }
+      }
+      this._dateRange=null;
+    }
+    if(this._dateRange&&profile===this._dateProfile)return false;
+    this._dateProfile=profile;
+    this._dateRange=xhDatePicker.xhRestoreRange(this._dateSelection,this._hass);
+    return true;
+  }
+  _setDateRange(range){
+    this._dateRange=range;
+    this._dateSelection=xhDatePicker.xhSelection(range,this._hass);
+    if(this._dateScope){
+      try{localStorage.setItem(this._dateScope,JSON.stringify(this._dateSelection));}
+      catch(_){ /* The current selection still works without browser storage. */ }
+    }
+    for(const card of this._cards){
+      if("dateRange" in card)card.dateRange=range;
+    }
   }
   _renderAssetStatus(){
     const root=this.shadowRoot;
@@ -175,11 +209,13 @@ class TadoXManagedHeatingPanel extends HTMLElement {
   _render(){
     if(!this._hass || !this.isConnected)return;
     if(!this._assetsReady){this._renderAssetStatus();return;}
+    this._syncDateRange();
     const enabled=this._energyEnabled();
     this._lastEnergy=enabled;
     if(!enabled && ["consumption","optimisation"].includes(this._tab))this._tab="overview";
     this._initialized=true;
     this._cards=[];
+    this._picker=null;
     this._connectionStatus=null;
     const root=this.shadowRoot;root.replaceChildren();
     const style=this._element("style");
@@ -236,14 +272,11 @@ class TadoXManagedHeatingPanel extends HTMLElement {
 
     if(this._tab!=="schedules"){
       const picker=this._element(xhTag("tado-x-date-range-picker"));
-      picker.range=this._dateRange;
       picker.hass=this._hass;
+      picker.range=this._dateRange;
       this._picker=picker;
       picker.addEventListener("date-range-changed",event=>{
-        this._dateRange=event.detail;
-        for(const card of this._cards){
-          if("dateRange" in card)card.dateRange=this._dateRange;
-        }
+        this._setDateRange(event.detail);
       });
       shell.append(picker);
     }

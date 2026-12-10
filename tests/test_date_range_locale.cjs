@@ -20,7 +20,7 @@ const mocks={
 const source=fs.readFileSync(file,"utf8")
   .replaceAll("import.meta.url",JSON.stringify("https://example.test/picker.js?v=1"))
   .replace(/^export\s*\{[^}]+\};?\s*$/gm,"");
-vm.runInNewContext(source+`\nthis.firstWeekday=xhFirstWeekday;this.presetRange=xhPresetRange;this.Picker=TadoXDateRangePicker;`,mocks,{filename:file});
+vm.runInNewContext(source+`\nthis.firstWeekday=xhFirstWeekday;this.presetRange=xhPresetRange;this.Picker=TadoXDateRangePicker;this.api={xhZone,xhFirstWeekday,xhSelection,xhRestoreRange};`,mocks,{filename:file});
 const {firstWeekday,presetRange,Picker}=mocks;
 const profile=(day,language="en-US")=>({locale:{first_weekday:day,language}});
 assert.equal(firstWeekday(profile("monday")),1);
@@ -118,3 +118,65 @@ try{
 }
 
 console.log("Home Assistant first-weekday regression tests passed");
+
+const {xhSelection,xhRestoreRange}=mocks.api;
+const january=new Date("2026-01-15T12:00:00Z");
+const rolling=xhSelection(presetRange("month",january,brussels),brussels);
+assert.equal(xhRestoreRange(rolling,brussels,nearMidnight).start,
+  presetRange("month",nearMidnight,brussels).start);
+const fixed=xhSelection({...spring,fixed:true},brussels);
+assert.equal(xhRestoreRange(fixed,york,nearMidnight).start,"2026-03-29T04:00:00.000Z");
+for(const invalid of [null,{preset:"obsolete"},{preset:"custom",start:"bad",end:"2026-03-30"},
+  {preset:"custom",start:"2026-02-30",end:"2026-03-03"},
+  {preset:"custom",start:"2020-01-01",end:"2026-03-03"}]){
+  assert.equal(xhRestoreRange(invalid,brussels,nearMidnight).preset,"week");
+}
+const shifted=new Picker();
+shifted.hass=brussels;
+shifted._usePreset("week");
+shifted._shift(-1);
+assert.equal(shifted.range.fixed,true);
+assert.equal(xhRestoreRange(xhSelection(shifted.range,brussels),brussels).start,shifted.range.start);
+const shiftedHours=new Picker();
+shiftedHours.hass=brussels;
+shiftedHours._usePreset("last24");
+shiftedHours._shift(-1);
+assert.equal(xhRestoreRange(xhSelection(shiftedHours.range,brussels),york).end,shiftedHours.range.end);
+
+const panelFile=path.resolve(__dirname,"../custom_components/tado/www/tado-x-managed-panel.js");
+const panelCode=fs.readFileSync(panelFile,"utf8")
+  .replaceAll("import.meta.url",JSON.stringify("https://example.test/panel.js?v=1"));
+const storage=new Map();
+const panelMocks={...mocks,api:mocks.api,
+  localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)}};
+vm.runInNewContext(panelCode+"\nxhDatePicker=api;this.Panel=TadoXManagedHeatingPanel;",
+  panelMocks,{filename:panelFile});
+const makePanel=(user="first",entry="home",profile=brussels)=>{
+  const panel=new panelMocks.Panel();
+  panel._hass={...profile,user:{id:user}};
+  panel._panel={config:{config_entry:entry}};
+  panel._syncDateRange();
+  return panel;
+};
+const first=makePanel();
+const history={dateRange:null},consumption={dateRange:null};
+first._cards=[history,consumption,{}];
+first._setDateRange({...spring,fixed:true});
+assert.equal(history.dateRange,consumption.dateRange);
+assert.equal(makePanel()._dateRange.start,spring.start);
+assert.equal(makePanel("second")._dateRange.preset,"week");
+assert.equal(makePanel("first","other-home")._dateRange.preset,"week");
+first._tab="schedules";
+first._syncDateRange();
+assert.equal(first._dateRange.start,spring.start);
+first._hass={...york,user:{id:"first"}};
+first._syncDateRange();
+assert.equal(first._dateRange.start,makePanel("first","home",york)._dateRange.start);
+assert.equal(first._dateRange.start,"2026-03-29T04:00:00.000Z");
+storage.set(first._dateScope,"{invalid");
+assert.equal(makePanel()._dateRange.preset,"week");
+Object.defineProperty(panelMocks,"localStorage",{get(){throw new Error("Storage disabled");}});
+const disabledStorage=makePanel();
+disabledStorage._setDateRange({...spring,fixed:true});
+assert.equal(disabledStorage._dateRange.start,spring.start);
+console.log("Heating date selection persistence tests passed");

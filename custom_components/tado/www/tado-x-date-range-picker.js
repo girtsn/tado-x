@@ -73,6 +73,35 @@ const xhPresetRange=(preset,base=new Date(),hass=null)=>{
   return {start:xhToUtc(start,hass),end:xhToUtc(end,hass),preset};
 };
 
+const XH_PRESETS=new Set(["last24","today","yesterday","week","month","quarter",
+  "year","last7","last30","last365","last12months","last3years"]);
+
+const xhSelection=(range,hass)=>{
+  const {preset,start,end,fixed}=range;
+  if(!fixed&&preset!=="custom")return {preset};
+  if(preset==="last24")return {preset,start,end};
+  return {preset,start:xhFromUtc(start,hass).toISOString().slice(0,10),
+    end:xhFromUtc(end,hass).toISOString().slice(0,10)};
+};
+
+const xhRestoreRange=(selection,hass,base=new Date())=>{
+  const fallback=()=>xhPresetRange("week",base,hass);
+  const {preset,start,end}=selection||{};
+  if(preset!=="custom"&&!XH_PRESETS.has(preset))return fallback();
+  if(start===undefined&&end===undefined&&preset!=="custom")return xhPresetRange(preset,base,hass);
+  if(typeof start!=="string"||typeof end!=="string")return fallback();
+  const first=new Date(start),last=new Date(end);
+  if(!(first<last))return fallback();
+  if(preset==="last24"){
+    if(last>base||last-first!==86400000||first.toISOString()!==start||last.toISOString()!==end)
+      return fallback();
+    return {preset,start,end,fixed:true};
+  }
+  if(first.toISOString().slice(0,10)!==start||last.toISOString().slice(0,10)!==end||
+    last>xhAddDays(xhToday(hass,base),1)||xhDaySpan(first,last)>1099)return fallback();
+  return {preset,start:xhToUtc(first,hass),end:xhToUtc(last,hass),fixed:true};
+};
+
 class TadoXDateRangePicker extends HTMLElement {
   constructor(){
     super();this.attachShadow({mode:"open"});
@@ -95,7 +124,7 @@ class TadoXDateRangePicker extends HTMLElement {
         detail:this._range,bubbles:true,composed:true
       }));
     }else if((!previous||xhFirstWeekday(previous)!==xhFirstWeekday(value))
-      &&this._range?.preset==="week"){
+      &&this._range?.preset==="week"&&!this._range.fixed){
       this._range=xhPresetRange("week",new Date(),value);
       this._month=xhToday(value);
       this.dispatchEvent(new CustomEvent("date-range-changed",{
@@ -130,7 +159,7 @@ class TadoXDateRangePicker extends HTMLElement {
   }
   _apply(start,end,preset="custom"){
     if(!this._limits(start,end))return;
-    this._publish({start:xhToUtc(start,this._hass),end:xhToUtc(end,this._hass),preset});
+    this._publish({start:xhToUtc(start,this._hass),end:xhToUtc(end,this._hass),preset,fixed:true});
   }
   _usePreset(preset){this._publish(xhPresetRange(preset,new Date(),this._hass));}
   _shift(direction){
@@ -139,7 +168,7 @@ class TadoXDateRangePicker extends HTMLElement {
       const delta=direction*86400000;
       const start=new Date(new Date(this._range.start).getTime()+delta);
       const end=new Date(new Date(this._range.end).getTime()+delta);
-      if(end<=new Date())this._publish({start:start.toISOString(),end:end.toISOString(),preset});
+      if(end<=new Date())this._publish({start:start.toISOString(),end:end.toISOString(),preset,fixed:true});
       return;
     }
     const start=xhFromUtc(this._range.start,this._hass);
@@ -295,4 +324,4 @@ if(!customElements.get(XH_COMPONENT_TAG))
 if(!customElements.get("tado-x-date-range-picker"))
   customElements.define("tado-x-date-range-picker",TadoXDateRangePicker);
 
-export { xhPresetRange, xhZone };
+export { xhPresetRange, xhZone, xhFirstWeekday, xhSelection, xhRestoreRange };
