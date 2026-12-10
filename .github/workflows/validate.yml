@@ -9,6 +9,31 @@ permissions:
   contents: read
 
 jobs:
+  registry:
+    name: Registry Core (${{ matrix.core-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        core-version: ['2026.11.0', '2026.12.1']
+    env:
+      TEST_HA_VERSION: ${{ matrix.core-version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Install exactly matched official Core fixtures
+        run: |
+          uv venv --managed-python --python 3.14.2 .venv
+          uv pip install --python .venv/bin/python "pytest-homeassistant==$TEST_HA_VERSION"
+      - name: Exercise candidate discovery against actual Core registries
+        run: .venv/bin/python -m pytest --junitxml=registry-results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: registry-results-${{ matrix.core-version }}
+          path: registry-results.xml
+
   validate:
     runs-on: ubuntu-latest
     steps:
