@@ -41,13 +41,14 @@ def normalized_area_name(name):
     return re.sub(r"[^\w]+", " ", str(name or "").casefold()).strip()
 
 
-def effective_area(entry, devices):
+def effective_area(entry, get_device):
     """Entity assignment takes precedence over the parent device assignment."""
     if entry is None:
         return None
     if getattr(entry, "area_id", None):
         return entry.area_id
-    device = devices.get(getattr(entry, "device_id", None))
+    device_id = getattr(entry, "device_id", None)
+    device = get_device(device_id) if device_id else None
     return getattr(device, "area_id", None)
 
 
@@ -98,12 +99,13 @@ def independent_candidate(entry, state):
     return device_class == "temperature"
 
 
-def appliance_temperature(entry, state, devices):
+def appliance_temperature(entry, state, get_device):
     """Conservative metadata filter: appliance temperatures are not ambient references.
 
     Not a platform-wide Tuya exclusion. Explicit manual selection remains possible.
     """
-    device = devices.get(getattr(entry, "device_id", None))
+    device_id = getattr(entry, "device_id", None)
+    device = get_device(device_id) if device_id else None
     attrs = getattr(state, "attributes", {}) or {}
     fields = [entry.entity_id, attrs.get("friendly_name"),
               getattr(entry, "name", None), getattr(entry, "original_name", None),
@@ -117,14 +119,14 @@ def appliance_temperature(entry, state, devices):
     return bool(re.search(r"\b(towel (dryer|warmer|radiator|rail)|towel(dryer|warmer)|vipera|handdoek(droger|radiator)|seche serviettes|sèche serviettes|internal temperature|device temperature|cpu temperature|chip temperature|surface temperature|water temperature|flow temperature|return temperature|target temperature|setpoint)\b", label))
 
 
-def automatic_candidates(entries, devices, states, *, rejected=None):
+def automatic_candidates(entries, get_device, states, *, rejected=None):
     """Index registered independent temperature entities by their effective Area."""
     by_area = defaultdict(list)
     for entry in entries:
         if independent_candidate(entry, states.get(entry.entity_id)):
-            area = effective_area(entry, devices)
+            area = effective_area(entry, get_device)
             if area:
-                if appliance_temperature(entry, states.get(entry.entity_id), devices):
+                if appliance_temperature(entry, states.get(entry.entity_id), get_device):
                     if rejected is not None:
                         rejected.setdefault(area, []).append(entry.entity_id)
                     continue
@@ -194,10 +196,12 @@ class AreaReferenceDiscovery:
         device_registry = dr.async_get(self.hass)
         entity_registry = er.async_get(self.hass)
         areas = {a.id: a.name for a in area_registry.areas.values()}
-        devices = device_registry.devices
+        config_entry_id = self.main.config_entry.entry_id
         states = self.hass.states
         rejected = {}
-        candidates_by_area = automatic_candidates(entity_registry.entities.values(), devices, states, rejected=rejected)
+        candidates_by_area = automatic_candidates(
+            entity_registry.entities.values(), device_registry.async_get, states, rejected=rejected
+        )
         room_areas = {}
         climate_ids = {}
         for zone in self.main.zones:
@@ -206,13 +210,16 @@ class AreaReferenceDiscovery:
             climate_id = entity_registry.async_get_entity_id("climate", "tado", uid)
             climate_ids[rid] = climate_id
             climate = entity_registry.async_get(climate_id) if climate_id else None
-            room_device = device_registry.async_get_device(
-                identifiers={("tado", f"{self.main.home_id}_{rid}")})
+            room_device = device_registry.async_get_device_by_identifier(
+                ("tado", f"{self.main.home_id}_{rid}"), config_entry_id
+            )
             physical = []
             for member in zone.get("devices") or []:
                 serial = member.get("serialNumber") if isinstance(member, dict) else None
                 if serial:
-                    physical.append(device_registry.async_get_device(identifiers={("tado", serial)}))
+                    physical.append(
+                        device_registry.async_get_device_by_identifier(("tado", serial), config_entry_id)
+                    )
             area_id, reason = resolve_room_area(zone.get("name"), climate, room_device, physical, areas)
             if area_id is not None and area_id not in areas:
                 area_id, reason = None, "area_missing"
