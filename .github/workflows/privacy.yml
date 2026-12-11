@@ -1,0 +1,22 @@
+name: Repository confidentiality
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  privacy:
+    name: Confidentiality
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -I .privacy/test_check.py
+      - name: Check Git objects without printing matched data
+        env:
+          PRIVACY_DEFAULT: ${{ github.event.repository.default_branch }}
+          PRIVACY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 -I .privacy/check.py --ci
