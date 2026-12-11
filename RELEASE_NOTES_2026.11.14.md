@@ -15,8 +15,7 @@ Each of the 10 tado heating rooms gets a **Heating schedule control** sensor:
 
 The sensors include the room ID, whether a manual override is active and
 the reported termination type. These report status **per tado room**, not
-individual radiator valves. The two 2fl bedroom radiator valves belong to
-one room and therefore share one schedule status.
+individual radiator valves. Two radiator valves assigned to the same room share one schedule status.
 
 A new read-only Home Assistant action returns all rooms and the observed
 whole-home mode:

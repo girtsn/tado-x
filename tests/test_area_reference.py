@@ -31,11 +31,11 @@ def entry(entity_id, area=None, device=None, platform="mqtt", disabled=None, cat
 
 class AreaDiscoveryTests(unittest.TestCase):
     def test_explicit_assignment_and_exact_fallback(self):
-        areas = {"a": "0fl living room", "b": "Kitchen"}
+        areas = {"a": "Sample meeting room", "b": "Kitchen"}
         self.assertEqual(mod.resolve_room_area("Kitchen", NS(area_id="a"), NS(area_id="b"), [], areas), ("a", "climate_entity_area"))
         self.assertEqual(mod.resolve_room_area("Kitchen", None, NS(area_id="a"), [], areas), ("a", "tado_room_device_area"))
         self.assertEqual(mod.resolve_room_area("Kitchen", None, None, [NS(area_id="a")], areas), ("a", "physical_device_area"))
-        self.assertEqual(mod.resolve_room_area("0FL living-room", None, None, [], areas), ("a", "exact_area_name"))
+        self.assertEqual(mod.resolve_room_area("SAMPLE meeting-room", None, None, [], areas), ("a", "exact_area_name"))
         self.assertEqual(mod.resolve_room_area("living room", None, None, [], areas), (None, "no_area"))
         self.assertEqual(mod.resolve_room_area("Kitchen", None, None, [NS(area_id="a"), NS(area_id="b")], areas), (None, "conflicting_device_areas"))
         self.assertEqual(mod.resolve_room_area("Kitchen", None, None, [], {"a":"Kitchen","b":"KITCHEN"}), (None, "ambiguous_area_name"))

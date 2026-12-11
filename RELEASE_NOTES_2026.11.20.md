@@ -4,7 +4,7 @@ Stable HACS update.
 
 - Remove the household-specific device availability email automation from the public integration distribution. Private Home Assistant automations and dashboards should be maintained separately, not in a reusable HACS integration.
 - Retain the existing integration-managed Heating panel, generic dashboard example, public diagnostic entities and API health monitoring exactly as before.
-- Update regression tests so the public integration no longer depends on the personal `notify.email_girts` automation.
+- Update regression tests so the public integration no longer depends on an installation-specific notification target.
 
 **Existing Home Assistant automations are not modified by HACS.** The private configuration should be maintained independently and manually installed into Home Assistant.
 
